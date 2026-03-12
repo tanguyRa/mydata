@@ -1,0 +1,55 @@
+services:
+  postgres:
+    container_name: mydata-postgres
+    image: ${POSTGRES_IMAGE}
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
+    ports:
+      - "${POSTGRES_PORT_HOST}:${POSTGRES_PORT_CONTAINER}"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - mydata-network
+
+  backend:
+    container_name: mydata-backend
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    environment:
+      PORT: ${BACKEND_PORT}
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:${POSTGRES_PORT_CONTAINER}/${POSTGRES_DB}?sslmode=disable
+    ports:
+      - "${BACKEND_PORT_HOST}:${BACKEND_PORT}"
+    volumes:
+      - ./backend:/app
+    depends_on:
+      - postgres
+    networks:
+      - mydata-network
+
+  frontend:
+    container_name: mydata-frontend
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    environment:
+      VITE_API_BASE_URL: ${VITE_API_BASE_URL}
+    ports:
+      - "${FRONTEND_PORT_HOST}:${FRONTEND_PORT_CONTAINER}"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    depends_on:
+      - backend
+    networks:
+      - mydata-network
+
+volumes:
+  postgres_data:
+
+networks:
+  mydata-network:
+    name: mydata-network
