@@ -32,10 +32,16 @@ type itemResult struct {
 	SystemTags []string `json:"system_tags"`
 	// Chunks is the current version's chunk count.
 	Chunks int `json:"chunks"`
+	// Columns and Rows are a CSV's header and data row count (current
+	// version); ParseError says why a CSV did not parse instead. All three
+	// are absent for other items.
+	Columns    []string `json:"columns,omitempty"`
+	Rows       *int     `json:"rows,omitempty"`
+	ParseError string   `json:"parse_error,omitempty"`
 }
 
 func newItemResult(it item.Item) itemResult {
-	return itemResult{
+	r := itemResult{
 		ID:              it.ID,
 		Name:            it.Name,
 		Size:            it.Current().Size,
@@ -48,6 +54,15 @@ func newItemResult(it item.Item) itemResult {
 		SystemTags:      nonNil(it.SystemTags),
 		Chunks:          len(it.Current().Chunks),
 	}
+	if t := it.Current().Table; t != nil {
+		if t.Error != "" {
+			r.ParseError = t.Error
+		} else {
+			rows := t.Rows
+			r.Columns, r.Rows = nonNil(t.Columns), &rows
+		}
+	}
+	return r
 }
 
 // nonNil makes an empty list marshal as [] rather than null.
@@ -69,6 +84,13 @@ func (r itemResult) human(w io.Writer) {
 	fmt.Fprintf(w, "Tags:         %s\n", strings.Join(r.Tags, " "))
 	fmt.Fprintf(w, "System tags:  %s\n", strings.Join(r.SystemTags, " "))
 	fmt.Fprintf(w, "Chunks:       %d\n", r.Chunks)
+	if r.Rows != nil {
+		fmt.Fprintf(w, "Columns:      %s\n", strings.Join(r.Columns, ", "))
+		fmt.Fprintf(w, "Rows:         %d\n", *r.Rows)
+	}
+	if r.ParseError != "" {
+		fmt.Fprintf(w, "CSV:          parse error: %s\n", r.ParseError)
+	}
 }
 
 // putResult prints only the item's ID in human mode, so scripts can

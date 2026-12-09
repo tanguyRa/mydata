@@ -6,6 +6,10 @@
 //     with a BOM; anything else that is not valid UTF-8 is read as
 //     Windows-1252 (a superset of Latin-1), so the text is always valid
 //     UTF-8.
+//   - text/csv: the content as text, decoded like text/plain, so cell
+//     values are searchable (even when the CSV does not parse). CSV also
+//     derives a CSV's Table (delimiter, header, row count), which the
+//     store records on the version.
 //
 // Other content types (binary, images, PDFs, ...) have no text and are
 // indexed by metadata only.
@@ -48,6 +52,7 @@ func Text(contentType string, content []byte) (string, bool) {
 
 var extractors = map[string]func([]byte) string{
 	"text/plain": plainText,
+	"text/csv":   plainText,
 }
 
 func mediaType(contentType string) string {

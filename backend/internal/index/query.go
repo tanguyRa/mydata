@@ -177,6 +177,8 @@ var termConditions = map[string]func(query.Term) (string, []any, error){
 	keyLinked:     linkCondition,
 	keyLinksTo:    linkCondition,
 	keyLinkedFrom: linkCondition,
+	keyColumn:     columnCondition,
+	keyRows:       rowsCondition,
 }
 
 const hasTag = `EXISTS (SELECT 1 FROM item_tags t WHERE t.item = items.rowid AND `

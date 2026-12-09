@@ -15,6 +15,10 @@
 // Operation bodies are JSON (createBody, renameBody, Version, tagsBody);
 // chunk IDs are hex. System tags travel in item.create: they are derived
 // once, on put (a later version keeps them).
+// A CSV version carries its table (header, row count or parse error) in
+// its Version body, derived once on put: format decision to confirm in the
+// format freeze (#16), as it puts extractor output in the log (the
+// alternative is deriving it in the index from the content).
 // User tags are an add/remove set (ADR-0004): replayed in HLC order, the
 // latest of a tag's item.tag and item.untag decides whether the item
 // carries it.

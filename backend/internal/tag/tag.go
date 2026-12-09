@@ -16,8 +16,8 @@
 //     value (`client:`) is invalid;
 //   - the keys of filter terms with their own meaning are reserved, so no
 //     tag is unfindable: `tag` (`tag:<path>` is the hierarchical tag term),
-//     `date` (the event date term) and the link terms `linked`, `links-to`
-//     and `linked-from`.
+//     `date` (the event date term), the link terms `linked`, `links-to`
+//     and `linked-from`, and the CSV table terms `column` and `rows`.
 //
 // System tags are derived on put and kept apart from user tags: `type:`
 // (text, markdown, csv, pdf, image, binary), `ext:` (the file's lowercased
@@ -65,6 +65,8 @@ var reserved = map[string]bool{
 	"linked":      true,
 	"links-to":    true,
 	"linked-from": true,
+	"column":      true,
+	"rows":        true,
 }
 
 // Normalize returns the canonical form of a user-supplied tag, or an error

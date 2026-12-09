@@ -1,7 +1,7 @@
 # Filter language
 
-The filter language selects items by tags, system tags, links, event date
-and the words in their text. It is
+The filter language selects items by tags, system tags, links, event date,
+CSV columns and row counts, and the words in their text. It is
 what `mydata find` takes (its arguments are joined with single spaces and
 read as one filter), and what saved filters, `pin`, `archive` and the web UI
 will take. The parser is package `backend/internal/query`; the index
@@ -56,6 +56,8 @@ word     = bare without ":"
 | `links-to:<id>[/<type>]` | items with a link to item `<id>` |
 | `linked-from:<id>[/<type>]` | items item `<id>` links to |
 | `linked:<id>[/<type>]` | items linked to or from `<id>` (either direction) |
+| `column:<name>` | CSVs with a column named `<name>` in their header (below) |
+| `rows:[op]<n>` | CSVs by data row count: `rows:3`, `rows:>1000`, `rows:<=10` (below) |
 | `word` | items whose text holds the word (full text, below) |
 | `"a phrase"` | items whose text holds the words of the phrase, adjacent and in order |
 
@@ -65,15 +67,35 @@ optional `/<type>` keeps only links of that type (`references`,
 `attachment-of`, ...): `linked:01J.../attachment-of`. Like any term they can
 be negated and grouped: `-linked:<id>`, `(links-to:<a> or links-to:<b>)`.
 
-The keys `tag`, `date`, `linked`, `links-to` and `linked-from` have their own
-meaning here, so no tag can use them as its key (`mydata tag` rejects
+The keys `tag`, `date`, `linked`, `links-to`, `linked-from`, `column` and
+`rows` have their own meaning here, so no tag can use them as its key (`mydata tag` rejects
 `date:x`).
+
+## CSV tables
+
+When a `.csv` file is put (content type `text/csv`), its header and data
+row count are recorded on the version (`columns` and `rows` in
+`show --json`). The delimiter is detected (`,` `;` or tab); quoted fields
+may hold delimiters and newlines. A CSV that does not parse (say an
+unterminated quote, or a row with the wrong number of fields) is stored
+all the same; `show` reports the problem (`parse_error`) and it has no
+columns or rows.
+
+- `column:<name>` matches CSVs whose header has that column, ignoring case
+  and surrounding spaces: `column:email` matches `Email`. Quote a name
+  with spaces: `column:"first name"`. The whole name must match.
+- `rows:<n>` matches CSVs with exactly `<n>` data rows (the header not
+  counted); `rows:>n`, `rows:>=n`, `rows:<n`, `rows:<=n` compare. `<n>` is
+  a whole number; anything else is an `invalid_term`.
+- Items that are not parsed CSVs have no columns and no row count: they
+  match no `column:` or `rows:` term, so `-rows:>2` takes them in.
 
 ## Full text
 
 A bare word (no `:`) or a double-quoted phrase is searched in the items'
 text, as extracted by the Extractors (`backend/internal/extract`): for now
-`text/plain` items up to 1 MiB (UTF-8, UTF-16 with a byte order mark, else
+`text/plain` and `text/csv` items (a CSV's cells, even when it does not
+parse) up to 1 MiB (UTF-8, UTF-16 with a byte order mark, else
 read as Windows-1252). Other items (binary, images, bigger text) have no
 text: they are found by their tags and dates only.
 
@@ -116,7 +138,8 @@ time). Periods are UTC calendar years, months or days: `YYYY`, `YYYY-MM`,
 | `date:<=2024` | up to the end of the period |
 | `date:2024-01..2024-06` | from the start of the first period to the end of the last (both bounds inclusive) |
 
-Quote the term in a shell, `>` and `<` being redirections: `'date:>2024-03'`.
+Quote the term in a shell, `>` and `<` being redirections: `'date:>2024-03'`
+(likewise `'rows:>1000'`).
 
 ## Errors
 

@@ -34,6 +34,7 @@ import (
 	"time"
 
 	"github.com/tanguy/mydata/backend/internal/chunk"
+	"github.com/tanguy/mydata/backend/internal/extract"
 	"github.com/tanguy/mydata/backend/internal/index"
 	"github.com/tanguy/mydata/backend/internal/item"
 	"github.com/tanguy/mydata/backend/internal/oplog"
@@ -241,8 +242,7 @@ func (s *Store) Put(r io.Reader, in PutInput) (item.Item, error) {
 		fileName = in.Name
 	}
 	contentType := detectContentType(fileName, head)
-	cr := &countingReader{r: br}
-	ids, err := s.chunks.Put(cr)
+	v, err := s.putContent(br, contentType)
 	if err != nil {
 		return item.Item{}, err
 	}
@@ -259,7 +259,7 @@ func (s *Store) Put(r io.Reader, in PutInput) (item.Item, error) {
 		// The event date precedence (PRD): override, source-specific dates
 		// (later tickets), mtime, ingestion time.
 		EventDateSource: dateSource,
-		Version:         item.Version{Chunks: ids, Size: cr.n},
+		Version:         v,
 		SystemTags:      tag.System(fileName, contentType, in.Source),
 	})
 	if err != nil {
@@ -288,6 +288,42 @@ func detectContentType(name string, head []byte) string {
 		}
 	}
 	return t
+}
+
+// putContent stores the content of r in chunks and returns it as a
+// version of an item of the given content type. The content of a CSV is
+// parsed as it streams by, in a goroutine, and its table recorded on the
+// version: the header and row count, or the parse error (malformed CSV is
+// stored all the same).
+func (s *Store) putContent(r io.Reader, contentType string) (item.Version, error) {
+	cr := &countingReader{r: r}
+	if !isCSV(contentType) {
+		ids, err := s.chunks.Put(cr)
+		return item.Version{Chunks: ids, Size: cr.n}, err
+	}
+	pr, pw := io.Pipe()
+	tables := make(chan *item.Table, 1)
+	go func() {
+		t, err := extract.CSVReader(pr)
+		io.Copy(io.Discard, pr) // drain past a parse error, so Put goes on
+		if err != nil {
+			tables <- &item.Table{Error: err.Error()}
+			return
+		}
+		tables <- &item.Table{Columns: t.Columns, Rows: t.Rows}
+	}()
+	ids, err := s.chunks.Put(io.TeeReader(cr, pw))
+	pw.CloseWithError(err) // nil: EOF for the parser
+	table := <-tables
+	if err != nil {
+		return item.Version{}, err
+	}
+	return item.Version{Chunks: ids, Size: cr.n, Table: table}, nil
+}
+
+func isCSV(contentType string) bool {
+	mt, _, _ := strings.Cut(contentType, ";")
+	return strings.EqualFold(strings.TrimSpace(mt), "text/csv")
 }
 
 type countingReader struct {
@@ -346,12 +382,10 @@ func (s *Store) PutVersion(id string, r io.Reader) (it item.Item, added bool, er
 	}
 	// Chunking is deterministic, so identical bytes give the identical
 	// chunk list, and storing them again writes nothing (chunks dedup).
-	cr := &countingReader{r: r}
-	ids, err := s.chunks.Put(cr)
+	v, err := s.putContent(r, it.ContentType)
 	if err != nil {
 		return item.Item{}, false, err
 	}
-	v := item.Version{Chunks: ids, Size: cr.n}
 	if it.Current().SameContent(v) {
 		return it, false, nil
 	}
@@ -454,7 +488,8 @@ func (s *Store) Tags() ([]index.TagCount, error) {
 // d3: item.link / item.unlink (the links table).
 // d4: item.set_date (the event date override and its source).
 // d5: the items' text (package extract), searched by full-text terms.
-const indexDerivation = "d5"
+// d6: CSV tables (columns and row counts) and text/csv text.
+const indexDerivation = "d6"
 
 // indexDir is the index's directory in the data dir.
 const indexDir = "index"
