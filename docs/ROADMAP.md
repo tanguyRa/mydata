@@ -6,7 +6,7 @@ Each milestone is cut into tracer-bullet tickets with `/to-tickets`, one milesto
 
 | | Milestone | Demo | Status |
 |---|---|---|---|
-| M1 | Single-node core | Import a folder on one main storage via the CLI; find, tag, edit, version, trash and restore items; search inside text files. | Next |
+| M1 | Single-node core | Import a folder on one main storage via the CLI; find, tag, edit, version, trash and restore items; search inside text files. | Ticketed: [issues/m1](issues/m1/README.md) |
 | M2 | Gmail connector | Connect Gmail; the whole mailbox lands as items with threads, attachments and labels; new mail appears within minutes. | |
 | M3 | Multi-device | Pair a second main storage and a CLI access point; writes on any of them, including offline ones, converge everywhere. | |
 | M4 | Encryption | Set a passphrase; an untrusted replica holds only ciphertext; trusted replicas unlock automatically or manually. | |
