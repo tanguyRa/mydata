@@ -5,15 +5,18 @@
 // Operation kinds defined here (the log's Op.Kind):
 //   - item.create: a new item with its first version
 //   - item.rename: a new display name (last writer, by HLC, wins)
+//   - item.version: a new current version of an existing item
 //   - item.tag / item.untag: add or remove user tags (an add/remove set)
 //   - item.link / item.unlink: add or remove a typed link to another item
 //     (an add/remove set keyed by target and type; filed under the source)
 //
-// Operation bodies are JSON (createBody, renameBody, tagsBody); chunk IDs
-// are hex. System tags travel in item.create: they are derived once, on put.
+// Operation bodies are JSON (createBody, renameBody, Version, tagsBody);
+// chunk IDs are hex. System tags travel in item.create: they are derived
+// once, on put (a later version keeps them).
 // User tags are an add/remove set (ADR-0004): replayed in HLC order, the
 // latest of a tag's item.tag and item.untag decides whether the item
 // carries it.
+//
 // Unknown kinds are skipped, so an older binary can rebuild a log written
 // by a newer one.
 package item
@@ -33,14 +36,33 @@ import (
 const (
 	KindCreate = "item.create"
 	KindRename = "item.rename"
-	KindTag    = "item.tag"
-	KindUntag  = "item.untag"
+	// KindVersion appends a version (body: a Version) to an existing item.
+	KindVersion = "item.version"
+	KindTag     = "item.tag"
+	KindUntag   = "item.untag"
 )
 
 // Version is one immutable state of an item's content.
 type Version struct {
 	Chunks []chunk.ID `json:"chunks"`
 	Size   int64      `json:"size"`
+	// Created is the wall time of the operation that added the version; it
+	// is not part of operation bodies (Rebuild sets it from the op's HLC).
+	Created time.Time `json:"-"`
+}
+
+// SameContent reports whether v and o hold the same bytes. Chunking is
+// deterministic, so equal content always has equal chunk lists.
+func (v Version) SameContent(o Version) bool {
+	if v.Size != o.Size || len(v.Chunks) != len(o.Chunks) {
+		return false
+	}
+	for i := range v.Chunks {
+		if v.Chunks[i] != o.Chunks[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // Item is the unit of user data.
@@ -147,6 +169,12 @@ func RenameOp(id, name string) (oplog.Op, error) {
 	return newOp(KindRename, id, renameBody{Name: name})
 }
 
+// VersionOp returns the operation adding v as the new current version of
+// item id.
+func VersionOp(id string, v Version) (oplog.Op, error) {
+	return newOp(KindVersion, id, v)
+}
+
 // TagOp returns the operation adding user tags (already normalised) to
 // item id.
 func TagOp(id string, tags []string) (oplog.Op, error) {
@@ -194,13 +222,15 @@ func (m *Model) apply(op oplog.Op) error {
 		if err := json.Unmarshal(op.Body, &b); err != nil {
 			return fmt.Errorf("item: decode %s of %s: %w", op.Kind, op.Item, err)
 		}
+		v := b.Version
+		v.Created = op.HLC.Time()
 		m.items[op.Item] = &entry{Item: Item{
 			ID:          op.Item,
 			Name:        b.Name,
 			ContentType: b.ContentType,
 			EventDate:   b.EventDate,
 			Created:     op.HLC.Time(),
-			Versions:    []Version{b.Version},
+			Versions:    []Version{v},
 			SystemTags:  b.SystemTags,
 		}, tags: map[string]bool{}, out: map[Link]bool{}, in: map[Link]bool{}}
 	case KindRename:
@@ -213,6 +243,17 @@ func (m *Model) apply(op oplog.Op) error {
 			return fmt.Errorf("item: decode %s of %s: %w", op.Kind, op.Item, err)
 		}
 		it.Name = b.Name
+	case KindVersion:
+		it, ok := m.items[op.Item]
+		if !ok {
+			return nil
+		}
+		var v Version
+		if err := json.Unmarshal(op.Body, &v); err != nil {
+			return fmt.Errorf("item: decode %s of %s: %w", op.Kind, op.Item, err)
+		}
+		v.Created = op.HLC.Time()
+		it.Versions = append(it.Versions, v)
 	case KindTag, KindUntag:
 		it, ok := m.items[op.Item]
 		if !ok {

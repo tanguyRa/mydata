@@ -1,0 +1,58 @@
+name: an unknown version or item fails with not_found
+description: >
+  Ticket M1-12, acceptance criterion 6.
+devices: [a]
+fixtures: fixtures
+steps:
+  - args: [init]
+  - args: [--json, put, list-v1.txt]
+    capture: {id: id}
+  - args: [put, list-v2.txt, --item, "${id}"]
+
+  - name: get --version 9
+    args: [--json, get, "${id}", --version, "9"]
+    expect:
+      exit: nonzero
+      json: {error.code: not_found}
+      json_present: [error.message]
+  - name: get --version 9 -o writes no file
+    args: [--json, get, "${id}", --version, "9", -o, out.txt]
+    expect:
+      exit: nonzero
+      json: {error.code: not_found}
+      files:
+        - {path: out.txt, exists: false}
+  - name: human get --version 9 reports on stderr and writes nothing on stdout
+    args: [get, "${id}", --version, "9"]
+    expect:
+      exit: nonzero
+      stdout: ""
+  - name: version 0 does not exist either
+    args: [--json, get, "${id}", --version, "0"]
+    expect:
+      exit: nonzero
+      json_present: [error.code]
+  - name: a non-numeric version is a usage error
+    args: [--json, get, "${id}", --version, "two"]
+    expect:
+      exit: 2
+      json: {error.code: usage}
+
+  - name: versions of an unknown item
+    args: [--json, versions, 01ARZ3NDEKTSV4RRFFQ69G5FAV]
+    expect:
+      exit: nonzero
+      json: {error.code: not_found}
+  - name: put --item of an unknown item creates nothing
+    args: [--json, put, list-v3.txt, --item, 01ARZ3NDEKTSV4RRFFQ69G5FAV]
+    expect:
+      exit: nonzero
+      json: {error.code: not_found}
+  - args: [--json, status]
+    expect:
+      json: {items: 1}
+  - name: diff of an unknown item
+    args: [--json, diff, 01ARZ3NDEKTSV4RRFFQ69G5FAV]
+    expect:
+      exit: nonzero
+      json: {error.code: not_found}
