@@ -227,10 +227,24 @@ type PutInput struct {
 // Put stores the content of r as a new item and returns it. The content
 // type is detected from the name and the content.
 func (s *Store) Put(r io.Reader, in PutInput) (item.Item, error) {
+	op, err := s.createOp(r, in, nil, nil)
+	if err != nil {
+		return item.Item{}, err
+	}
+	if _, err := s.log.Append(op); err != nil {
+		return item.Item{}, err
+	}
+	return s.Item(op.Item)
+}
+
+// createOp stores the content of r and returns the operation creating an
+// item holding it (not yet appended), with the system tags derived from in
+// plus extraTags, and origin.
+func (s *Store) createOp(r io.Reader, in PutInput, extraTags []string, origin *item.Origin) (oplog.Op, error) {
 	br := bufio.NewReaderSize(r, 512)
 	head, err := br.Peek(512)
 	if err != nil && !errors.Is(err, io.EOF) {
-		return item.Item{}, err
+		return oplog.Op{}, err
 	}
 	fileName := in.FileName
 	if fileName == "" {
@@ -240,15 +254,20 @@ func (s *Store) Put(r io.Reader, in PutInput) (item.Item, error) {
 	cr := &countingReader{r: br}
 	ids, err := s.chunks.Put(cr)
 	if err != nil {
-		return item.Item{}, err
+		return oplog.Op{}, err
 	}
 	now := s.now()
 	eventDate, dateSource := in.ModTime, item.DateSourceMtime
 	if eventDate.IsZero() {
 		eventDate, dateSource = now, item.DateSourceIngested
 	}
-	id := item.NewID(now)
-	op, err := item.CreateOp(id, item.Create{
+	systemTags := tag.System(fileName, contentType, in.Source)
+	if len(extraTags) > 0 {
+		systemTags = append(systemTags, extraTags...)
+		slices.Sort(systemTags)
+		systemTags = slices.Compact(systemTags)
+	}
+	return item.CreateOp(item.NewID(now), item.Create{
 		Name:        in.Name,
 		ContentType: contentType,
 		EventDate:   eventDate,
@@ -256,15 +275,9 @@ func (s *Store) Put(r io.Reader, in PutInput) (item.Item, error) {
 		// (later tickets), mtime, ingestion time.
 		EventDateSource: dateSource,
 		Version:         item.Version{Chunks: ids, Size: cr.n},
-		SystemTags:      tag.System(fileName, contentType, in.Source),
+		SystemTags:      systemTags,
+		Origin:          origin,
 	})
-	if err != nil {
-		return item.Item{}, err
-	}
-	if _, err := s.log.Append(op); err != nil {
-		return item.Item{}, err
-	}
-	return s.Item(id)
 }
 
 // textTypes refines a sniffed text/plain by extension, for text formats

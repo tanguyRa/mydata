@@ -91,44 +91,81 @@ func Open(dir string, now func() time.Time) (*Log, error) {
 // log, even if the wall clock went backwards, stores it durably and returns
 // the stamped operation. Any HLC already set on op is replaced.
 func (l *Log) Append(op Op) (Op, error) {
-	op.HLC = l.last.next(l.now())
-	line, err := json.Marshal(op)
-	if err != nil {
-		return Op{}, fmt.Errorf("oplog: encode: %w", err)
-	}
-	_, valid, err := l.read()
+	ops, err := l.AppendAll([]Op{op})
 	if err != nil {
 		return Op{}, err
+	}
+	return ops[0], nil
+}
+
+// AppendAll appends ops as Append does, in order, with one write and one
+// sync for the whole batch (bulk writers such as import use it), and
+// returns the stamped operations. A batch torn by a crash keeps its
+// complete lines: each line is an operation of its own.
+func (l *Log) AppendAll(ops []Op) ([]Op, error) {
+	if len(ops) == 0 {
+		return nil, nil
+	}
+	stamped := make([]Op, len(ops))
+	last := l.last
+	var buf bytes.Buffer
+	for i, op := range ops {
+		last = last.next(l.now())
+		op.HLC = last
+		line, err := json.Marshal(op)
+		if err != nil {
+			return nil, fmt.Errorf("oplog: encode: %w", err)
+		}
+		buf.Write(line)
+		buf.WriteByte('\n')
+		stamped[i] = op
+	}
+	valid, err := l.validLen()
+	if err != nil {
+		return nil, err
 	}
 	_, statErr := os.Stat(l.path)
 	created := os.IsNotExist(statErr)
 	f, err := os.OpenFile(l.path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
-		return Op{}, fmt.Errorf("oplog: %w", err)
+		return nil, fmt.Errorf("oplog: %w", err)
 	}
-	// Cut off a torn final line, if any, so the new line starts clean.
+	// Cut off a torn final line, if any, so the new lines start clean.
 	if err := f.Truncate(valid); err != nil {
 		f.Close()
-		return Op{}, fmt.Errorf("oplog: append: %w", err)
+		return nil, fmt.Errorf("oplog: append: %w", err)
 	}
-	if _, err := f.Write(append(line, '\n')); err != nil {
+	if _, err := f.Write(buf.Bytes()); err != nil {
 		f.Close()
-		return Op{}, fmt.Errorf("oplog: append: %w", err)
+		return nil, fmt.Errorf("oplog: append: %w", err)
 	}
 	if err := f.Sync(); err != nil {
 		f.Close()
-		return Op{}, fmt.Errorf("oplog: append: %w", err)
+		return nil, fmt.Errorf("oplog: append: %w", err)
 	}
 	if err := f.Close(); err != nil {
-		return Op{}, fmt.Errorf("oplog: append: %w", err)
+		return nil, fmt.Errorf("oplog: append: %w", err)
 	}
 	if created { // make the new file's directory entry durable too
 		if err := syncDir(filepath.Dir(l.path)); err != nil {
-			return Op{}, fmt.Errorf("oplog: append: %w", err)
+			return nil, fmt.Errorf("oplog: append: %w", err)
 		}
 	}
-	l.last = op.HLC
-	return op, nil
+	l.last = last
+	return stamped, nil
+}
+
+// validLen is the length of the log file up to the end of its last
+// complete (newline-terminated) line.
+func (l *Log) validLen() (int64, error) {
+	data, err := os.ReadFile(l.path)
+	if os.IsNotExist(err) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("oplog: %w", err)
+	}
+	return int64(bytes.LastIndexByte(data, '\n') + 1), nil
 }
 
 // Ops returns every operation in the log, in HLC order.

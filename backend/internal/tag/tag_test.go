@@ -95,3 +95,21 @@ func TestSystemTagsDerivedOnPut(t *testing.T) {
 		}
 	}
 }
+
+func TestImportTagOfAFolder(t *testing.T) {
+	for dir, want := range map[string]string{
+		".":            "import",
+		"":             "import",
+		"docs":         "import/docs",
+		"docs/work":    "import/docs/work",
+		"My Documents": "import/My_Documents",
+		".hidden/x":    "import/.hidden/x",
+	} {
+		if got := tag.Import(dir); got != want {
+			t.Errorf("Import(%q) = %q, want %q", dir, got, want)
+		}
+		if !tag.IsSystem(tag.Import(dir)) {
+			t.Errorf("Import(%q) is not a system tag", dir)
+		}
+	}
+}
