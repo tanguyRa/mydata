@@ -39,6 +39,9 @@ const (
 	codeListenFailed       = "listen_failed"
 	codeNotFound           = "not_found"
 	codeFileError          = "file_error"
+	codeInvalidTag         = "invalid_tag"
+	codeSystemTag          = "system_tag"
+	codeInvalidTerm        = "invalid_term"
 )
 
 // Error is a failure reported to the user, with a stable machine-readable
@@ -81,6 +84,10 @@ func commands() []command {
 		{name: "get", args: "<id> [-o <path>]", summary: "write an item's content to stdout or a file", run: runGet},
 		{name: "show", args: "<id>", summary: "show an item's metadata", run: runShow},
 		{name: "rename", args: "<id> <name>", summary: "change an item's display name", run: runRename},
+		{name: "tag", args: "<id> <tag>...", summary: "add tags to an item (work/clientA, client:acme)", run: runTag},
+		{name: "untag", args: "<id> <tag>...", summary: "remove tags from an item", run: runUntag},
+		{name: "find", args: "<term>...", summary: "list items matching every term (tag:work, client:acme, ext:pdf)", run: runFind},
+		{name: "tags", summary: "list every tag with its item count", run: runTags},
 		{name: "serve", args: "[--addr host:port]", summary: "run the HTTP server", run: runServe},
 		{name: "help", summary: "show this help", run: runHelp},
 	}

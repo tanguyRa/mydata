@@ -7,9 +7,13 @@
 //	chunks/       the chunk store (package chunk)
 //	oplog/        the operation log (package oplog)
 //
-// The index will live in a subdirectory next to these; callers only ever go
-// through this package. Items are not stored: every read rebuilds the item
-// model from the operation log (package item).
+//	index/        the index (package index): derived, rebuildable, local
+//
+// Callers only ever go through this package. Items are not stored: every
+// read rebuilds the item model from the operation log (package item). The
+// index records the log position it was built from and is rebuilt from the
+// item model when a query finds it behind the log (or missing), so writes
+// never touch it.
 package store
 
 import (
@@ -22,12 +26,14 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/tanguy/mydata/backend/internal/chunk"
 	"github.com/tanguy/mydata/backend/internal/index"
 	"github.com/tanguy/mydata/backend/internal/item"
 	"github.com/tanguy/mydata/backend/internal/oplog"
+	"github.com/tanguy/mydata/backend/internal/tag"
 )
 
 // FormatVersion is the on-disk format written by Init.
@@ -211,7 +217,11 @@ func (s *Store) Put(r io.Reader, in PutInput) (item.Item, error) {
 	if err != nil && !errors.Is(err, io.EOF) {
 		return item.Item{}, err
 	}
-	contentType := detectContentType(in.Name, head)
+	fileName := in.FileName
+	if fileName == "" {
+		fileName = in.Name
+	}
+	contentType := detectContentType(fileName, head)
 	cr := &countingReader{r: br}
 	ids, err := s.chunks.Put(cr)
 	if err != nil {
@@ -228,6 +238,7 @@ func (s *Store) Put(r io.Reader, in PutInput) (item.Item, error) {
 		ContentType: contentType,
 		EventDate:   eventDate,
 		Version:     item.Version{Chunks: ids, Size: cr.n},
+		SystemTags:  tag.System(fileName, contentType, in.Source),
 	})
 	if err != nil {
 		return item.Item{}, err
@@ -250,7 +261,7 @@ var textTypes = map[string]string{
 func detectContentType(name string, head []byte) string {
 	t := http.DetectContentType(head)
 	if t == "text/plain; charset=utf-8" {
-		if ext, ok := textTypes[filepath.Ext(name)]; ok {
+		if ext, ok := textTypes["."+tag.Ext(name)]; ok {
 			return ext
 		}
 	}
@@ -309,29 +320,113 @@ func (s *Store) Rename(id, name string) (item.Item, error) {
 // Tag adds user tags to item id and returns the item. Tags are normalised
 // (package tag); an error wrapping tag.ErrInvalid or tag.ErrSystem (a tag
 // in a system namespace) adds none of them.
-// TODO(M1-04): stub written in the RED phase.
 func (s *Store) Tag(id string, tags []string) (item.Item, error) {
-	return s.Item(id)
+	return s.changeTags(id, tags, item.TagOp)
 }
 
 // Untag removes user tags from item id and returns the item; removing a
 // tag the item does not carry is a no-op. Removing a system tag fails with
 // an error wrapping tag.ErrSystem and removes none of them.
-// TODO(M1-04): stub written in the RED phase.
 func (s *Store) Untag(id string, tags []string) (item.Item, error) {
+	return s.changeTags(id, tags, item.UntagOp)
+}
+
+func (s *Store) changeTags(id string, raw []string, newOp func(string, []string) (oplog.Op, error)) (item.Item, error) {
+	var tags []string
+	for _, r := range raw {
+		t, err := tag.Normalize(r)
+		if err != nil {
+			return item.Item{}, err
+		}
+		if tag.IsSystem(t) {
+			return item.Item{}, fmt.Errorf("%w: %s", tag.ErrSystem, t)
+		}
+		if !slices.Contains(tags, t) {
+			tags = append(tags, t)
+		}
+	}
+	if _, err := s.Item(id); err != nil {
+		return item.Item{}, err
+	}
+	if len(tags) == 0 {
+		return s.Item(id)
+	}
+	op, err := newOp(id, tags)
+	if err != nil {
+		return item.Item{}, err
+	}
+	if _, err := s.log.Append(op); err != nil {
+		return item.Item{}, err
+	}
 	return s.Item(id)
 }
 
 // Find returns the items matching every term (see package index), sorted
 // by ID. A term it cannot parse is an error wrapping index.ErrInvalidTerm.
-// TODO(M1-04): stub written in the RED phase.
 func (s *Store) Find(terms []string) ([]item.Item, error) {
-	return nil, nil
+	var items []item.Item
+	err := s.withIndex(func(ix *index.Index, m *item.Model) error {
+		ids, err := ix.Find(terms)
+		if err != nil {
+			return err
+		}
+		items = make([]item.Item, 0, len(ids))
+		for _, id := range ids {
+			if it, ok := m.Item(id); ok {
+				items = append(items, it)
+			}
+		}
+		return nil
+	})
+	return items, err
 }
 
 // Tags lists every tag carried by at least one item, with its item count,
 // sorted by tag.
-// TODO(M1-04): stub written in the RED phase.
 func (s *Store) Tags() ([]index.TagCount, error) {
-	return nil, nil
+	var tags []index.TagCount
+	err := s.withIndex(func(ix *index.Index, _ *item.Model) error {
+		var err error
+		tags, err = ix.Tags()
+		return err
+	})
+	return tags, err
+}
+
+// withIndex opens the index, brings it up to date with the operation log
+// and calls f with it and the item model it reflects.
+func (s *Store) withIndex(f func(*index.Index, *item.Model) error) (err error) {
+	ops, err := s.log.Ops()
+	if err != nil {
+		return err
+	}
+	m, err := item.Rebuild(ops)
+	if err != nil {
+		return err
+	}
+	ix, err := index.Open(filepath.Join(s.dir, "index"))
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if cerr := ix.Close(); err == nil {
+			err = cerr
+		}
+	}()
+	// The log position: its length and latest HLC. Ops are only ever
+	// appended, so a changed log changes its position.
+	pos := fmt.Sprintf("%d", len(ops))
+	if n := len(ops); n > 0 {
+		pos += fmt.Sprintf(" %d.%d", ops[n-1].HLC.Wall, ops[n-1].HLC.Logical)
+	}
+	have, err := ix.Position()
+	if err != nil {
+		return err
+	}
+	if have != pos {
+		if err := ix.ReplaceAt(m.Items(), pos); err != nil {
+			return err
+		}
+	}
+	return f(ix, m)
 }

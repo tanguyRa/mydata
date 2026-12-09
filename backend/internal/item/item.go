@@ -7,7 +7,11 @@
 //   - item.rename: a new display name (last writer, by HLC, wins)
 //   - item.tag / item.untag: add or remove user tags (an add/remove set)
 //
-// Operation bodies are JSON (createBody, renameBody); chunk IDs are hex.
+// Operation bodies are JSON (createBody, renameBody, tagsBody); chunk IDs
+// are hex. System tags travel in item.create: they are derived once, on put.
+// User tags are an add/remove set (ADR-0004): replayed in HLC order, the
+// latest of a tag's item.tag and item.untag decides whether the item
+// carries it.
 // Unknown kinds are skipped, so an older binary can rebuild a log written
 // by a newer one.
 package item
@@ -108,6 +112,11 @@ type createBody struct {
 	ContentType string    `json:"content_type"`
 	EventDate   time.Time `json:"event_date"`
 	Version     Version   `json:"version"`
+	SystemTags  []string  `json:"system_tags,omitempty"`
+}
+
+type tagsBody struct {
+	Tags []string `json:"tags"`
 }
 
 type renameBody struct {
@@ -124,7 +133,7 @@ func newOp(kind, id string, body any) (oplog.Op, error) {
 
 // CreateOp returns the operation creating item id; the log stamps its HLC.
 func CreateOp(id string, c Create) (oplog.Op, error) {
-	return newOp(KindCreate, id, createBody{Name: c.Name, ContentType: c.ContentType, EventDate: c.EventDate.UTC(), Version: c.Version})
+	return newOp(KindCreate, id, createBody{Name: c.Name, ContentType: c.ContentType, EventDate: c.EventDate.UTC(), Version: c.Version, SystemTags: c.SystemTags})
 }
 
 // RenameOp returns the operation renaming item id.
@@ -134,20 +143,24 @@ func RenameOp(id, name string) (oplog.Op, error) {
 
 // TagOp returns the operation adding user tags (already normalised) to
 // item id.
-// TODO(M1-04): stub written in the RED phase.
 func TagOp(id string, tags []string) (oplog.Op, error) {
-	return oplog.Op{}, nil
+	return newOp(KindTag, id, tagsBody{Tags: tags})
 }
 
 // UntagOp returns the operation removing user tags from item id.
-// TODO(M1-04): stub written in the RED phase.
 func UntagOp(id string, tags []string) (oplog.Op, error) {
-	return oplog.Op{}, nil
+	return newOp(KindUntag, id, tagsBody{Tags: tags})
 }
 
 // Model is the set of items derived from an operation log.
 type Model struct {
-	items map[string]*Item
+	items map[string]*entry
+}
+
+// entry is an item being rebuilt: its user tags are kept as a set.
+type entry struct {
+	Item
+	tags map[string]bool
 }
 
 // Rebuild applies ops in HLC order (whatever their order in the slice).
@@ -155,7 +168,7 @@ type Model struct {
 func Rebuild(ops []oplog.Op) (*Model, error) {
 	sorted := append([]oplog.Op(nil), ops...)
 	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].HLC.Less(sorted[j].HLC) })
-	m := &Model{items: map[string]*Item{}}
+	m := &Model{items: map[string]*entry{}}
 	for _, op := range sorted {
 		if err := m.apply(op); err != nil {
 			return nil, err
@@ -174,14 +187,15 @@ func (m *Model) apply(op oplog.Op) error {
 		if err := json.Unmarshal(op.Body, &b); err != nil {
 			return fmt.Errorf("item: decode %s of %s: %w", op.Kind, op.Item, err)
 		}
-		m.items[op.Item] = &Item{
+		m.items[op.Item] = &entry{Item: Item{
 			ID:          op.Item,
 			Name:        b.Name,
 			ContentType: b.ContentType,
 			EventDate:   b.EventDate,
 			Created:     op.HLC.Time(),
 			Versions:    []Version{b.Version},
-		}
+			SystemTags:  b.SystemTags,
+		}, tags: map[string]bool{}}
 	case KindRename:
 		it, ok := m.items[op.Item]
 		if !ok {
@@ -192,6 +206,22 @@ func (m *Model) apply(op oplog.Op) error {
 			return fmt.Errorf("item: decode %s of %s: %w", op.Kind, op.Item, err)
 		}
 		it.Name = b.Name
+	case KindTag, KindUntag:
+		it, ok := m.items[op.Item]
+		if !ok {
+			return nil
+		}
+		var b tagsBody
+		if err := json.Unmarshal(op.Body, &b); err != nil {
+			return fmt.Errorf("item: decode %s of %s: %w", op.Kind, op.Item, err)
+		}
+		for _, t := range b.Tags {
+			if op.Kind == KindTag {
+				it.tags[t] = true
+			} else {
+				delete(it.tags, t)
+			}
+		}
 	}
 	return nil
 }
@@ -202,15 +232,30 @@ func (m *Model) Item(id string) (Item, bool) {
 	if !ok {
 		return Item{}, false
 	}
-	c := *it
-	c.Versions = append([]Version(nil), it.Versions...)
-	return c, true
+	return it.snapshot(), true
+}
+
+// snapshot is a copy of the item that shares nothing with the model.
+func (e *entry) snapshot() Item {
+	c := e.Item
+	c.Versions = append([]Version(nil), e.Versions...)
+	c.SystemTags = append([]string(nil), e.SystemTags...)
+	c.Tags = make([]string, 0, len(e.tags))
+	for t := range e.tags {
+		c.Tags = append(c.Tags, t)
+	}
+	sort.Strings(c.Tags)
+	return c
 }
 
 // Items returns every item, sorted by ID.
-// TODO(M1-04): stub written in the RED phase.
 func (m *Model) Items() []Item {
-	return nil
+	out := make([]Item, 0, len(m.items))
+	for _, e := range m.items {
+		out = append(out, e.snapshot())
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
 }
 
 // Len is the number of items.
