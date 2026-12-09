@@ -1,0 +1,39 @@
+name: set-date errors
+description: >
+  Ticket M1-05. set-date takes an ID and either a date (YYYY-MM-DD or an
+  RFC 3339 time) or --clear.
+devices: [a]
+generate:
+  - {path: f.txt, content: "f\n", mtime: "2019-05-01T12:00:00Z"}
+steps:
+  - args: [init]
+  - args: [--json, put, f.txt]
+    capture: {id: id}
+  - name: an unknown ID
+    args: [--json, set-date, 01HZZZZZZZZZZZZZZZZZZZZZZZ, "2021-02-03"]
+    expect:
+      exit: nonzero
+      json: {error.code: not_found}
+  - name: an invalid date
+    args: [--json, set-date, "${id}", "2021-13-40"]
+    expect:
+      exit: nonzero
+      json: {error.code: invalid_date}
+  - name: neither a date nor --clear
+    args: [--json, set-date, "${id}"]
+    expect:
+      exit: 2
+      json: {error.code: usage}
+  - name: both a date and --clear
+    args: [--json, set-date, "${id}", "2021-02-03", --clear]
+    expect:
+      exit: 2
+      json: {error.code: usage}
+  - name: an RFC 3339 time is kept to the second, in UTC
+    args: [--json, set-date, "${id}", "2021-02-03T10:20:30+02:00"]
+    expect:
+      json: {event_date: "2021-02-03T08:20:30Z", event_date_source: override}
+  - name: nothing changed by the failed calls
+    args: [--json, find, "date:2021-02-03"]
+    expect:
+      json_len: {.: 1}

@@ -1,0 +1,56 @@
+name: the PRD filter example returns exactly the expected items
+description: >
+  Ticket M1-05, acceptance criterion 1 (user story 13).
+  `tag:x type:pdf -tag:paid date:>2024-03`: tag x (or below it), a PDF, not
+  tagged paid, with an event date after March 2024 (from 2024-04-01, UTC).
+  Event dates come from the files' mtimes. A filter given as several
+  arguments is the same as the arguments joined with spaces.
+devices: [a]
+generate:
+  - {path: match.pdf, content: "%PDF-1.4\n%match\n", mtime: "2024-05-10T12:00:00Z"}
+  - {path: boundary.pdf, content: "%PDF-1.4\n%boundary\n", mtime: "2024-04-01T00:00:00Z"}
+  - {path: paid.pdf, content: "%PDF-1.4\n%paid\n", mtime: "2024-05-10T12:00:00Z"}
+  - {path: march.pdf, content: "%PDF-1.4\n%march\n", mtime: "2024-03-31T23:59:59Z"}
+  - {path: note.md, content: "# a note\n", mtime: "2024-06-01T12:00:00Z"}
+  - {path: other.pdf, content: "%PDF-1.4\n%other\n", mtime: "2024-07-01T12:00:00Z"}
+steps:
+  - args: [init]
+  - args: [--json, put, match.pdf]
+    capture: {match: id}
+  - args: [--json, put, boundary.pdf]
+    capture: {boundary: id}
+  - args: [--json, put, paid.pdf]
+    capture: {paid: id}
+  - args: [--json, put, march.pdf]
+    capture: {march: id}
+  - args: [--json, put, note.md]
+    capture: {note: id}
+  - args: [--json, put, other.pdf]
+    capture: {other: id}
+  - args: [tag, "${match}", x]
+  - args: [tag, "${boundary}", x/sub]
+  - args: [tag, "${paid}", x, paid]
+  - args: [tag, "${march}", x]
+  - args: [tag, "${note}", x]
+  - args: [tag, "${other}", y]
+
+  - name: the filter as one argument
+    args: [--json, find, "tag:x type:pdf -tag:paid date:>2024-03"]
+    expect:
+      json_len: {.: 2}
+      json_contains: {.: [{id: "${match}"}, {id: "${boundary}"}]}
+  - name: the filter as several arguments, a negated term not taken for a flag
+    args: [--json, find, tag:x, type:pdf, -tag:paid, "date:>2024-03"]
+    expect:
+      json_len: {.: 2}
+      json_contains: {.: [{id: "${match}"}, {id: "${boundary}"}]}
+  - name: a filter starting with a negated term
+    args: [--json, find, -tag:paid, tag:x, type:pdf, "date:>2024-03"]
+    expect:
+      json_len: {.: 2}
+      json_contains: {.: [{id: "${match}"}, {id: "${boundary}"}]}
+  - name: without the date term the March PDF is back
+    args: [--json, find, "tag:x type:pdf -tag:paid"]
+    expect:
+      json_len: {.: 3}
+      json_contains: {.: [{id: "${match}"}, {id: "${boundary}"}, {id: "${march}"}]}

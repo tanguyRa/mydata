@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Generate describes a file the harness writes into the working directory
@@ -27,8 +28,14 @@ type Generate struct {
 	// CopyOf starts the file as a copy of an earlier generated file (Size
 	// and Pattern must then be unset).
 	CopyOf string `yaml:"copy_of"`
+	// Content is the file's exact text (Size, Pattern and CopyOf must then
+	// be unset).
+	Content *string `yaml:"content"`
 	// Patch overwrites a range of the file with seeded random bytes.
 	Patch *Patch `yaml:"patch"`
+	// Mtime, an RFC 3339 time, sets the file's modification (and access)
+	// time after it is written; default: when it was written.
+	Mtime string `yaml:"mtime"`
 }
 
 // Patch overwrites Size bytes at Offset with the "random" pattern for Seed.
@@ -95,7 +102,16 @@ func (g Generate) validate(earlier map[string]bool) error {
 	if g.Path == "" || filepath.IsAbs(g.Path) || strings.HasPrefix(filepath.Clean(g.Path), "..") {
 		return fmt.Errorf("generate: invalid path %q", g.Path)
 	}
-	if g.CopyOf != "" {
+	if g.Mtime != "" {
+		if _, err := time.Parse(time.RFC3339, g.Mtime); err != nil {
+			return fmt.Errorf("generate %s: invalid mtime %q (want RFC 3339)", g.Path, g.Mtime)
+		}
+	}
+	if g.Content != nil {
+		if g.Size != "" || g.Pattern != "" || g.CopyOf != "" {
+			return fmt.Errorf("generate %s: content excludes size, pattern and copy_of", g.Path)
+		}
+	} else if g.CopyOf != "" {
 		if g.Size != "" || g.Pattern != "" {
 			return fmt.Errorf("generate %s: copy_of excludes size and pattern", g.Path)
 		}
@@ -126,7 +142,9 @@ func (r *runner) generate() error {
 	made := map[string][]byte{}
 	for _, g := range r.sc.Generate {
 		var data []byte
-		if g.CopyOf != "" {
+		if g.Content != nil {
+			data = []byte(*g.Content)
+		} else if g.CopyOf != "" {
 			data = append([]byte(nil), made[g.CopyOf]...)
 		} else {
 			n, _ := ParseSize(g.Size)
@@ -151,6 +169,12 @@ func (r *runner) generate() error {
 		}
 		if err := os.WriteFile(dst, data, 0o644); err != nil {
 			return err
+		}
+		if g.Mtime != "" {
+			mt, _ := time.Parse(time.RFC3339, g.Mtime)
+			if err := os.Chtimes(dst, mt, mt); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

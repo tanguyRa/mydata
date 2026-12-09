@@ -48,6 +48,9 @@ type Item struct {
 	ContentType string
 	// EventDate is the date the item is about (for a put: the file's mtime).
 	EventDate time.Time
+	// EventDateSource is where EventDate comes from: DateSourceOverride,
+	// DateSourceMtime or DateSourceIngested.
+	EventDateSource string
 	// Created is the wall time of the item's create operation.
 	Created  time.Time
 	Versions []Version // oldest first; never empty
@@ -102,7 +105,10 @@ type Create struct {
 	Name        string
 	ContentType string
 	EventDate   time.Time
-	Version     Version
+	// EventDateSource is where EventDate comes from (DateSourceMtime or
+	// DateSourceIngested).
+	EventDateSource string
+	Version         Version
 	// SystemTags are the system tags derived on put (package tag).
 	SystemTags []string
 }

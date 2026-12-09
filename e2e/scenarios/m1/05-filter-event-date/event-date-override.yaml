@@ -1,0 +1,84 @@
+name: event date from mtime, overridden by set-date and restored by --clear
+description: >
+  Ticket M1-05, acceptance criterion 3 (user story 18). Put takes the event
+  date from the file's mtime; `set-date <id> <date>` overrides it (a day is
+  midnight UTC); `set-date <id> --clear` drops the override. `show` reports
+  the event date and where it came from (event_date_source: override, mtime
+  or ingested).
+devices: [a]
+generate:
+  - {path: old.txt, content: "from 2019\n", mtime: "2019-05-01T12:00:00Z"}
+steps:
+  - args: [init]
+  - args: [--json, put, old.txt]
+    capture: {id: id}
+    expect:
+      json: {event_date: "2019-05-01T12:00:00Z", event_date_source: mtime}
+  - args: [--json, show, "${id}"]
+    expect:
+      json: {event_date: "2019-05-01T12:00:00Z", event_date_source: mtime}
+  - name: show in human form names the source
+    args: [show, "${id}"]
+    expect:
+      stdout_regex: ['Event date: +2019-05-01T12:00:00Z \(mtime\)']
+
+  - name: date:2019 matches the mtime
+    args: [--json, find, "date:2019"]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${id}"}]}
+  - name: date:<2020 matches
+    args: [--json, find, "date:<2020"]
+    expect:
+      json_len: {.: 1}
+  - args: [--json, find, "date:2021-02"]
+    expect:
+      json_len: {.: 0}
+
+  - name: set-date overrides the event date
+    args: [--json, set-date, "${id}", "2021-02-03"]
+    expect:
+      json: {id: "${id}", event_date: "2021-02-03T00:00:00Z", event_date_source: override}
+  - args: [--json, show, "${id}"]
+    expect:
+      json: {event_date: "2021-02-03T00:00:00Z", event_date_source: override}
+  - name: now date:2021-02 matches
+    args: [--json, find, "date:2021-02"]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${id}"}]}
+  - args: [--json, find, "date:2021-02-03"]
+    expect:
+      json_len: {.: 1}
+  - name: and date:2019 no longer does
+    args: [--json, find, "date:2019"]
+    expect:
+      json_len: {.: 0}
+  - args: [--json, find, "date:<2020"]
+    expect:
+      json_len: {.: 0}
+
+  - name: a later set-date replaces the override
+    args: [--json, set-date, "${id}", "2022-07-08"]
+    expect:
+      json: {event_date: "2022-07-08T00:00:00Z", event_date_source: override}
+
+  - name: --clear drops the override
+    args: [--json, set-date, "${id}", --clear]
+    expect:
+      json: {id: "${id}", event_date: "2019-05-01T12:00:00Z", event_date_source: mtime}
+  - args: [--json, show, "${id}"]
+    expect:
+      json: {event_date: "2019-05-01T12:00:00Z", event_date_source: mtime}
+  - name: back to 2019
+    args: [--json, find, "date:2019"]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${id}"}]}
+  - args: [--json, find, "date:2021-02"]
+    expect:
+      json_len: {.: 0}
+  - name: clearing again is a no-op
+    args: [--json, set-date, "${id}", --clear]
+    expect:
+      json: {event_date: "2019-05-01T12:00:00Z", event_date_source: mtime}

@@ -113,6 +113,9 @@ generate:
   - path: b.bin
     copy_of: a.bin       # an earlier generated file (no size/pattern then)
     patch: {offset: 2MiB, size: 1KiB, seed: 2}   # overwrite a range with random bytes
+  - path: old.pdf
+    content: "%PDF-1.4\n"   # exact text (no size/pattern/copy_of then)
+    mtime: "2019-05-01T12:00:00Z"   # any entry: set the file's mtime (RFC 3339)
 ```
 
 - `random`: SplitMix64 started at `seed`; each 64-bit output is written as

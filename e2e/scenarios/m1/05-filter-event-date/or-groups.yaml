@@ -1,0 +1,65 @@
+name: or, parentheses and negation
+description: >
+  Ticket M1-05, acceptance criterion 2 (user story 13). Terms are ANDed by
+  default, `or` between terms, parentheses group, `-` negates a term or a
+  group. `or` binds tighter than the implicit AND (as in Gmail):
+  `tag:c tag:a or tag:b` is `tag:c (tag:a or tag:b)`.
+devices: [a]
+generate:
+  - {path: a.txt, content: "a\n"}
+  - {path: b.txt, content: "b\n"}
+  - {path: ac.txt, content: "ac\n"}
+  - {path: c.txt, content: "c\n"}
+  - {path: none.txt, content: "none\n"}
+steps:
+  - args: [init]
+  - args: [--json, put, a.txt]
+    capture: {a: id}
+  - args: [--json, put, b.txt]
+    capture: {b: id}
+  - args: [--json, put, ac.txt]
+    capture: {ac: id}
+  - args: [--json, put, c.txt]
+    capture: {c: id}
+  - args: [--json, put, none.txt]
+    capture: {none: id}
+  - args: [tag, "${a}", a]
+  - args: [tag, "${b}", b]
+  - args: [tag, "${ac}", a, c]
+  - args: [tag, "${c}", c]
+
+  - name: tag:a or tag:b
+    args: [--json, find, "tag:a or tag:b"]
+    expect:
+      json_len: {.: 3}
+      json_contains: {.: [{id: "${a}"}, {id: "${b}"}, {id: "${ac}"}]}
+  - name: tag:a or tag:b as separate arguments
+    args: [--json, find, tag:a, or, tag:b]
+    expect:
+      json_len: {.: 3}
+      json_contains: {.: [{id: "${a}"}, {id: "${b}"}, {id: "${ac}"}]}
+  - name: (tag:a or tag:b) -tag:c
+    args: [--json, find, "(tag:a or tag:b) -tag:c"]
+    expect:
+      json_len: {.: 2}
+      json_contains: {.: [{id: "${a}"}, {id: "${b}"}]}
+  - name: (tag:a or tag:b) -tag:c split across arguments
+    args: [--json, find, "(tag:a", or, "tag:b)", -tag:c]
+    expect:
+      json_len: {.: 2}
+      json_contains: {.: [{id: "${a}"}, {id: "${b}"}]}
+  - name: a negated group
+    args: [--json, find, "-(tag:a or tag:b)"]
+    expect:
+      json_len: {.: 2}
+      json_contains: {.: [{id: "${c}"}, {id: "${none}"}]}
+  - name: or binds tighter than the implicit AND
+    args: [--json, find, "tag:c tag:a or tag:b"]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${ac}"}]}
+  - name: a chain of or
+    args: [--json, find, "tag:a or tag:b or tag:c"]
+    expect:
+      json_len: {.: 4}
+      json_excludes: {.: [{id: "${none}"}]}
