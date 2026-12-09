@@ -159,3 +159,19 @@ func TestUnknownCommandIsAJSONError(t *testing.T) {
 		t.Error("want a non-empty error.code")
 	}
 }
+
+func TestEmptyDataDirIsAUsageError(t *testing.T) {
+	home := t.TempDir()
+	for _, args := range [][]string{{"--json", "--data-dir=", "init"}, {"--json", "--data-dir", "", "init"}} {
+		r := run(t, home, args...)
+		if r.code == 0 {
+			t.Fatalf("%q: want a non-zero exit code", args)
+		}
+		if got := errorCode(t, r); got != "usage" {
+			t.Errorf("%q: error.code: want usage, got %q", args, got)
+		}
+	}
+	if got := errorCode(t, run(t, home, "--json", "status")); got != "not_initialised" {
+		t.Errorf("MYDATA_HOME must not have been initialised, got %q", got)
+	}
+}

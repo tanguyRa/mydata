@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -24,7 +25,10 @@ type Scenario struct {
 	// Fixtures is a directory, relative to the scenario file, whose contents
 	// are copied into the scenario's working directory before the first step.
 	Fixtures string `yaml:"fixtures"`
-	Steps    []Step `yaml:"steps"`
+	// Env is extra environment for every step (MYDATA_FAKE_NOW, EDITOR, ...);
+	// a step's own env overrides it.
+	Env   map[string]string `yaml:"env"`
+	Steps []Step            `yaml:"steps"`
 
 	// File is the path the scenario was loaded from (set by Load).
 	File string `yaml:"-"`
@@ -101,6 +105,9 @@ func (e ExitCode) String() string {
 	}
 	return strconv.Itoa(e.Code)
 }
+
+// varName is the syntax of a ${name} variable.
+var varName = regexp.MustCompile(`^[A-Za-z0-9_.\-]+$`)
 
 // Load reads and validates one scenario file.
 func Load(path string) (*Scenario, error) {
@@ -180,6 +187,11 @@ func (sc *Scenario) validate() error {
 			sc.Steps[i].Device = sc.Devices[0]
 		} else if !seen[st.Device] {
 			return fmt.Errorf("step %d (%s): unknown device %q", i+1, st.Name, st.Device)
+		}
+		for name := range st.Capture {
+			if name == "workdir" || strings.HasPrefix(name, "home.") || !varName.MatchString(name) {
+				return fmt.Errorf("step %d (%s): invalid capture name %q", i+1, st.Name, name)
+			}
 		}
 		if st.Timeout != "" {
 			if _, err := parseDuration(st.Timeout); err != nil {

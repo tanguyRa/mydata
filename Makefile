@@ -47,6 +47,7 @@ test:
 	cd backend && go test ./...
 
 # E2E acceptance scenarios (e2e/scenarios) against $$MYDATA_BIN,
-# or a fresh build of backend/cmd/mydata when unset.
+# or a fresh build of backend/cmd/mydata when unset. A relative MYDATA_BIN
+# is taken from the repository root, not from e2e/.
 e2e:
-	cd e2e && go test -count=1 -run '^TestScenarios$$' .
+	cd e2e && MYDATA_BIN='$(if $(MYDATA_BIN),$(if $(findstring /,$(MYDATA_BIN)),$(abspath $(MYDATA_BIN)),$(MYDATA_BIN)))' go test -count=1 -run '^TestScenarios$$' .

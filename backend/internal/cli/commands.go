@@ -39,7 +39,7 @@ func runInit(e *env, args []string) (result, error) {
 	}
 	s, err := store.Init(dir)
 	if errors.Is(err, store.ErrAlreadyInitialised) {
-		return nil, newError("already_initialised", "%s already holds a mydata store", dir)
+		return nil, newError(codeAlreadyInitialised, "%s already holds a mydata store", dir)
 	}
 	if err != nil {
 		return nil, err
@@ -90,7 +90,7 @@ func runServe(e *env, args []string) (result, error) {
 
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
-		return nil, newError("listen_failed", "listen on %s: %v", *addr, err)
+		return nil, newError(codeListenFailed, "listen on %s: %v", *addr, err)
 	}
 	srv := &http.Server{
 		Handler:           server.NewRouter(),

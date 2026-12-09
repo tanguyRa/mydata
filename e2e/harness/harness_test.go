@@ -235,6 +235,27 @@ steps:
 	}
 }
 
+func TestScenarioEnvAppliesToEveryStepAndStepEnvOverridesIt(t *testing.T) {
+	err := runYAML(t, `
+name: scenario env
+devices: [a]
+env:
+  MYDATA_FAKE_NOW: "2026-01-01T00:00:00Z"
+  EDITOR: "${workdir}/editor.sh"
+steps:
+  - args: [getenv, MYDATA_FAKE_NOW]
+    expect: {stdout: "2026-01-01T00:00:00Z\n"}
+  - args: [getenv, EDITOR]
+    expect: {stdout: "${workdir}/editor.sh\n"}
+  - args: [getenv, MYDATA_FAKE_NOW]
+    env: {MYDATA_FAKE_NOW: "2026-02-02T00:00:00Z"}
+    expect: {stdout: "2026-02-02T00:00:00Z\n"}
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestHarnessHidesInheritedMydataEnv(t *testing.T) {
 	t.Setenv("MYDATA_FAKE_NOW", "leaked")
 	err := runYAML(t, `
@@ -262,6 +283,8 @@ func TestLoadValidation(t *testing.T) {
 		{"bad exit", "name: x\ndevices: [a]\nsteps:\n  - args: [a]\n    expect: {exit: maybe}\n", "nonzero"},
 		{"bad timeout", "name: x\ndevices: [a]\nsteps:\n  - args: [a]\n    timeout: soon\n", "invalid timeout"},
 		{"duplicate device", "name: x\ndevices: [a, a]\nsteps:\n  - args: [a]\n", "declared twice"},
+		{"reserved capture", "name: x\ndevices: [a]\nsteps:\n  - args: [a]\n    capture: {workdir: id}\n", `invalid capture name "workdir"`},
+		{"device capture", "name: x\ndevices: [a]\nsteps:\n  - args: [a]\n    capture: {home.a: id}\n", `invalid capture name "home.a"`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

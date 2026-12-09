@@ -15,7 +15,8 @@ make test                                 # Go dev tests, incl. the harness self
 
 ### Pointing the harness at another binary
 
-Set `MYDATA_BIN` to the executable under test (a path, or a name on `PATH`):
+Set `MYDATA_BIN` to the executable under test (a path, or a name on `PATH`;
+with `make e2e` a relative path is taken from the repository root):
 
 ```sh
 MYDATA_BIN=/path/to/other-mydata make e2e
@@ -40,6 +41,8 @@ name: init twice fails with already_initialised   # required
 description: free text                            # optional
 devices: [a, b]           # required; each gets its own data dir
 fixtures: fixtures/mail   # optional; dir relative to this file, copied into the working dir
+env:                      # optional; environment for every step (a step's env overrides it)
+  MYDATA_FAKE_NOW: "2026-01-01T00:00:00Z"
 steps:
   - name: second init fails   # optional label for reports
     device: a                 # required when there are several devices
@@ -72,14 +75,14 @@ steps:
 
 ### Variables
 
-`${name}` is replaced in `args`, `stdin`, `env` values and every expected
+`${name}` is replaced in `args`, `stdin`, scenario and step `env` values and every expected
 string (including JSON values and file paths). Unknown names fail the step.
 
 | Variable      | Value                                   |
 |---------------|-----------------------------------------|
 | `${workdir}`  | the scenario's working directory        |
 | `${home.<d>}` | device `<d>`'s data directory           |
-| `${<name>}`   | a value captured by an earlier step     |
+| `${<name>}`   | a value captured by an earlier step (not `workdir` or `home.*`) |
 
 Steps run in order; a scenario stops at its first failing step and reports
 every failed assertion of that step with the command's exit code, stdout and

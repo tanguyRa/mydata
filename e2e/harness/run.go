@@ -131,12 +131,15 @@ func (r *runner) env(st Step) ([]string, error) {
 		env = append(env, kv)
 	}
 	env = append(env, "HOME="+r.users[st.Device], "MYDATA_HOME="+r.homes[st.Device])
-	for k, v := range st.Env {
-		ev, err := r.expand(v)
-		if err != nil {
-			return nil, err
+	// Later entries win: scenario env, then the step's own.
+	for _, vars := range []map[string]string{r.sc.Env, st.Env} {
+		for _, k := range sortedKeys(vars) {
+			ev, err := r.expand(vars[k])
+			if err != nil {
+				return nil, err
+			}
+			env = append(env, k+"="+ev)
 		}
-		env = append(env, k+"="+ev)
 	}
 	return env, nil
 }

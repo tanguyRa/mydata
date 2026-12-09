@@ -27,6 +27,17 @@ const (
 	exitUsage = 2 // the command line was wrong
 )
 
+// Error codes: the stable "error.code" values of --json output. Scenarios
+// assert on them, so they are part of the CLI contract; add new ones here.
+const (
+	codeUsage              = "usage"
+	codeUnknownCommand     = "unknown_command"
+	codeInternal           = "internal"
+	codeNotInitialised     = "not_initialised"
+	codeAlreadyInitialised = "already_initialised"
+	codeListenFailed       = "listen_failed"
+)
+
 // Error is a failure reported to the user, with a stable machine-readable
 // code (the "error.code" of --json output).
 type Error struct {
@@ -42,7 +53,7 @@ func newError(code, format string, a ...any) *Error {
 }
 
 func usageError(format string, a ...any) *Error {
-	return &Error{Code: "usage", Message: fmt.Sprintf(format, a...), exit: exitUsage}
+	return &Error{Code: codeUsage, Message: fmt.Sprintf(format, a...), exit: exitUsage}
 }
 
 // result is what a successful command returns. It is marshalled as is for
@@ -110,7 +121,7 @@ func (e *env) openStore() (*store.Store, error) {
 	}
 	s, err := store.Open(dir)
 	if errors.Is(err, store.ErrNotInitialised) {
-		return nil, newError("not_initialised", "%s is not a mydata store (run `mydata init` first)", dir)
+		return nil, newError(codeNotInitialised, "%s is not a mydata store (run `mydata init` first)", dir)
 	}
 	return s, err
 }
@@ -149,8 +160,14 @@ func parseGlobal(e *env, args []string) ([]string, error) {
 			}
 			i++
 			e.dataDir = args[i]
+			if e.dataDir == "" {
+				return nil, usageError("--data-dir needs a value")
+			}
 		case strings.HasPrefix(a, "--data-dir="):
 			e.dataDir = strings.TrimPrefix(a, "--data-dir=")
+			if e.dataDir == "" {
+				return nil, usageError("--data-dir needs a value")
+			}
 		default:
 			rest = append(rest, a)
 		}
@@ -168,7 +185,7 @@ func dispatch(e *env, args []string) (result, error) {
 	}
 	c, ok := lookup(name)
 	if !ok {
-		return nil, &Error{Code: "unknown_command", Message: fmt.Sprintf("unknown command %q (see `mydata help`)", name), exit: exitUsage}
+		return nil, &Error{Code: codeUnknownCommand, Message: fmt.Sprintf("unknown command %q (see `mydata help`)", name), exit: exitUsage}
 	}
 	return c.run(e, args[1:])
 }
@@ -207,7 +224,7 @@ func render(e *env, res result) {
 func renderError(e *env, err error) int {
 	var ue *Error
 	if !errors.As(err, &ue) {
-		ue = &Error{Code: "internal", Message: err.Error(), exit: exitError}
+		ue = &Error{Code: codeInternal, Message: err.Error(), exit: exitError}
 	}
 	if e.json {
 		writeJSON(e.stdout, map[string]any{"error": map[string]string{"code": ue.Code, "message": ue.Message}})
