@@ -56,3 +56,19 @@ func (c *contentCapture) derive(v *item.Version, contentType string) {
 		v.ContentDate = &d
 	}
 }
+
+// storeVersion stores the content of r (of contentType) in chunks and
+// returns the version holding it, with what the content declares (derived
+// tags, a content date). Every write path (put, a new version, import)
+// stores content through it, so they all derive the same.
+func (s *Store) storeVersion(r io.Reader, contentType string) (item.Version, error) {
+	content, capture := capturing(r, contentType)
+	cr := &countingReader{r: content}
+	ids, err := s.chunks.Put(cr)
+	if err != nil {
+		return item.Version{}, err
+	}
+	v := item.Version{Chunks: ids, Size: cr.n}
+	capture.derive(&v, contentType)
+	return v, nil
+}

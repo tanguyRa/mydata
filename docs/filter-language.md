@@ -12,6 +12,7 @@ mydata find tag:x type:pdf -tag:paid 'date:>2024-03'
 mydata find invoice tag:work -tag:paid
 mydata find '"quarterly report"' 'date:2024'
 mydata find '(tag:a or tag:b) -tag:c'
+mydata find @invoices date:2024
 ```
 
 ## Grammar
@@ -22,7 +23,8 @@ and      = or { or }                      (* side by side: AND *)
 or       = unary { "or" unary }
 unary    = "-" unary | primary            (* negation *)
 primary  = "(" and ")" | term
-term     = key ":" value                  (* key:value term *)
+term     = "@" name                       (* saved filter *)
+         | key ":" value                  (* key:value term *)
          | word                           (* full-text word *)
          | quoted                         (* full-text phrase *)
 value    = quoted | bare
@@ -30,6 +32,7 @@ quoted   = '"' { any character but '"' } '"'
 bare     = 1*{ any character but space, "(", ")", '"' }
 key      = 1*{ any character but space, ":", "(", ")", '"' }
 word     = bare without ":"
+name     = 1*{ letter | digit | "-" | "_" | "." }
 ```
 
 - Terms side by side are ANDed.
@@ -43,6 +46,9 @@ word     = bare without ":"
 - A value may be double-quoted, to hold spaces or parentheses; the quotes are
   not part of it: `client:"acme(old)"`. A closing quote must be followed by a
   space, `)` or the end.
+- `@` starts a saved filter reference only at the start of a term; inside a
+  value it is an ordinary character (`from:alice@x.com`). A lone `@` is an
+  error.
 - A parenthesis or a quote inside an unquoted word is an error: quote the
   value instead (`tag:(oops` fails at position 4).
 
@@ -56,6 +62,7 @@ word     = bare without ":"
 | `links-to:<id>[/<type>]` | items with a link to item `<id>` |
 | `linked-from:<id>[/<type>]` | items item `<id>` links to |
 | `linked:<id>[/<type>]` | items linked to or from `<id>` (either direction) |
+| `@<name>` | the saved filter `<name>` (below) |
 | `word` | items whose text holds the word (full text, below) |
 | `"a phrase"` | items whose text holds the words of the phrase, adjacent and in order |
 
@@ -110,6 +117,34 @@ The full-text index is part of the index, derived from the items and their
 content. `find` brings it up to date incrementally (only items changed since
 are rewritten, and only items whose content changed are re-read);
 `mydata reindex` drops and rebuilds it from scratch.
+
+## Saved filters
+
+`mydata filter save <name> <filter>...` saves a filter under a name (its
+arguments after the name are joined with single spaces, like `find`; saving
+an existing name replaces it), `mydata filter list` lists them and
+`mydata filter rm <name>` deletes one. Names are letters, digits, `-`, `_`
+and `.` (`invalid_filter_name` otherwise).
+
+`@<name>` in a filter stands for the saved filter, as one operand: it is
+parenthesised, so its own `or` does not leak into the terms around it, and it
+combines with other terms like any term: `@invoices date:2024`,
+`-@invoices`, `@a or @b`. A saved filter may refer to other saved filters,
+but not to itself, directly or through others (`filter_cycle`); it must name
+saved filters that exist when it is saved. An `@<name>` naming no saved
+filter fails with `not_found`.
+
+Saved filters are stored as operations in the operation log (`filter.save`,
+`filter.remove`; the latest per name wins), so they replicate like items.
+
+`mydata tag-rename <old> <new>` rewrites the saved filters that name `<old>`
+or a tag below it (`tag:work/clientA`, `client:acme`) to use `<new>`, so they
+keep matching the same items, and reports their names. A rewritten filter is
+saved in canonical form (single spaces, minimal parentheses, dates as a
+period or as day bounds such as `date:>=2024-04-01`). Filters on a parent of
+the renamed tag are left as they are. An exact `key:value` term renamed to a
+tag without a key becomes a `tag:` term, which also matches the tags below
+it.
 
 ## Dates
 

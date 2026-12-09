@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"errors"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -158,5 +159,59 @@ func TestFrontMatterKeysAreNotBodyText(t *testing.T) {
 		if got := queryIDs(t, s, f); len(got) != 0 {
 			t.Errorf("Query(%q) = %q, want none (a front matter key)", f, got)
 		}
+	}
+}
+
+func TestImportedMarkdownDerivesTagsAndDate(t *testing.T) {
+	_, s := newStore(t)
+	root := filepath.Join(t.TempDir(), "notes")
+	writeTree(t, root, map[string]string{"ideas/a.md": "---\ndate: 2023-04-05\n---\nA thought #idea\n"}, fixtureMtime)
+	wantReport(t, doImport(t, s, root, store.ImportOptions{}), 1, 0, 0)
+	its := find(t, s, "tag:idea")
+	if len(its) != 1 || its[0].Name != "a.md" {
+		t.Fatalf("find tag:idea = %q, want [a.md]", names(its))
+	}
+	checkEventDate(t, its[0], april2023, item.DateSourceContent)
+
+	// A re-imported version is derived again: the hashtag changed.
+	writeTree(t, root, map[string]string{"ideas/a.md": "A thought #plan\n"}, fixtureMtime)
+	wantReport(t, doImport(t, s, root, store.ImportOptions{}), 0, 1, 0)
+	if got := names(find(t, s, "tag:idea")); len(got) != 0 {
+		t.Errorf("find tag:idea after re-import = %q, want none", got)
+	}
+	its = find(t, s, "tag:plan")
+	if len(its) != 1 {
+		t.Fatalf("find tag:plan = %q, want [a.md]", names(its))
+	}
+	checkEventDate(t, its[0], fixtureMtime, item.DateSourceMtime)
+}
+
+func TestRenameTagLeavesDerivedTagsToTheContent(t *testing.T) {
+	_, s := newStore(t)
+	note := putMD(t, s, "n.md", "A thought #idea\n", may2019)
+	both := putMD(t, s, "b.md", "Another #idea\n", may2019)
+	mustTag(t, s, both.ID, "idea")
+	r, err := s.RenameTag("idea", "thought")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(r.Items, []string{both.ID}) {
+		t.Errorf("Items = %q, want only the user-tagged item [%s]", r.Items, both.ID)
+	}
+	if want := sorted(note.ID, both.ID); !slices.Equal(r.Derived, want) {
+		t.Errorf("Derived = %q, want %q", r.Derived, want)
+	}
+	n, err := s.Item(note.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(n.Tags) != 0 || !slices.Equal(n.DerivedTags, []string{"idea"}) {
+		t.Errorf("derived-only item: Tags %q, DerivedTags %q, want no user tag and [idea]", n.Tags, n.DerivedTags)
+	}
+	if got := itemTags(t, s, both.ID); !slices.Equal(got, []string{"thought"}) {
+		t.Errorf("user tags = %q, want [thought]", got)
+	}
+	if got := queryIDs(t, s, "tag:idea"); !slices.Equal(got, sorted(note.ID, both.ID)) {
+		t.Errorf("tag:idea = %q, want both (still derived)", got)
 	}
 }

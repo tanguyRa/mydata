@@ -1,0 +1,72 @@
+name: saved filter errors, replacing and removing
+description: >
+  Ticket M1-06 (user story 12). `filter save` on an existing name replaces
+  it; `filter rm <name>` deletes it. A filter that does not parse is
+  `bad_filter`; a malformed name (empty, spaces, `@`, `:`, `/`, parentheses)
+  is `invalid_filter_name`; an unknown name, in `filter rm` or `find @name`,
+  is `not_found`; a filter referring to itself is refused.
+devices: [a]
+steps:
+  - args: [init]
+  - name: a bad filter is not saved
+    args: [--json, filter, save, bad, "tag:(oops"]
+    expect:
+      exit: nonzero
+      json: {error.code: bad_filter}
+  - name: a malformed name
+    args: [--json, filter, save, "a b", "tag:x"]
+    expect:
+      exit: nonzero
+      json: {error.code: invalid_filter_name}
+  - args: [--json, filter, save, "@x", "tag:x"]
+    expect:
+      exit: nonzero
+      json: {error.code: invalid_filter_name}
+  - name: a filter needs a name and a filter
+    args: [--json, filter, save, x]
+    expect:
+      exit: 2
+      json: {error.code: usage}
+  - name: an unknown subcommand is a usage error
+    args: [--json, filter, frobnicate]
+    expect:
+      exit: 2
+      json: {error.code: usage}
+  - name: a self-referring filter is refused
+    args: [--json, filter, save, loop, "tag:x @loop"]
+    expect: {exit: nonzero}
+  - args: [--json, filter, list]
+    expect:
+      json_len: {.: 0}
+
+  - name: unknown saved filter in find
+    args: [--json, find, "@nope"]
+    expect:
+      exit: nonzero
+      json: {error.code: not_found}
+      json_regex: {error.message: nope}
+
+  - name: saving again replaces
+    args: [filter, save, f, "tag:a"]
+  - args: [filter, save, f, "tag:b"]
+  - args: [--json, filter, list]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{name: f, filter: "tag:b"}]}
+
+  - name: filter rm removes it
+    args: [--json, filter, rm, f]
+    expect:
+      json: {name: f, filter: "tag:b"}
+  - args: [--json, filter, list]
+    expect:
+      json_len: {.: 0}
+  - args: [--json, find, "@f"]
+    expect:
+      exit: nonzero
+      json: {error.code: not_found}
+  - name: removing an unknown filter fails
+    args: [--json, filter, rm, f]
+    expect:
+      exit: nonzero
+      json: {error.code: not_found}

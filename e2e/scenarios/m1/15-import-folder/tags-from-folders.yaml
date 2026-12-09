@@ -1,0 +1,55 @@
+name: import tags each file with import/<relative dir path>
+description: >
+  Ticket M1-15, acceptance criterion 1 (user story 28, ADR-0003). Every
+  regular file under the folder becomes an item tagged with the system tag
+  `import/<relative dir path>` and `source:import`; `tag:` matches the
+  folder and everything below it. The human report gives the counts.
+devices: [a]
+generate:
+  - {path: tree/docs/a.txt, content: "alpha\n"}
+  - {path: tree/docs/work/b.md, content: "# beta\n"}
+  - {path: tree/top.csv, content: "x,y\n1,2\n"}
+steps:
+  - args: [init]
+  - name: human report gives the counts
+    args: [import, tree]
+    expect:
+      stdout_regex: ['\badded: 3\b', '\bupdated: 0\b', '\bskipped: 0\b', '\berrors: 0\b']
+
+  - name: find tag:import/docs returns a and b
+    args: [--json, find, tag:import/docs]
+    expect:
+      json_len: {.: 2}
+      json_contains: {.: [{name: a.txt}, {name: b.md}]}
+  - name: find tag:import/docs/work returns b only
+    args: [--json, find, tag:import/docs/work]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{name: b.md}]}
+    capture: {b: 0.id}
+  - name: every imported file carries source:import
+    args: [--json, find, source:import]
+    expect:
+      json_len: {.: 3}
+      json_contains: {.: [{name: a.txt}, {name: b.md}, {name: top.csv}]}
+
+  - name: import tags are system tags, next to type/ext/source
+    args: [--json, show, "${b}"]
+    expect:
+      json: {name: b.md, tags: []}
+      json_contains: {system_tags: ["import/docs/work", "source:import", "type:markdown", "ext:md"]}
+  - name: a user cannot remove an import tag
+    args: [--json, untag, "${b}", import/docs/work]
+    expect:
+      exit: nonzero
+      json: {error.code: system_tag}
+  - name: nor add one
+    args: [--json, tag, "${b}", import/elsewhere]
+    expect:
+      exit: nonzero
+      json: {error.code: system_tag}
+
+  - name: the import folders show in tags
+    args: [--json, tags]
+    expect:
+      json_contains: {.: [{tag: import/docs, count: 1, system: true}, {tag: import/docs/work, count: 1, system: true}, {tag: "source:import", count: 3, system: true}]}

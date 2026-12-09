@@ -1,0 +1,29 @@
+name: tag-rename leaves derived tags to the content
+description: >
+  Ticket M1-08 with M1-06. `tag-rename` renames user tags only: a tag a
+  note's content declares stays as it is (no user tag is created for it)
+  and the rename reports how many items keep it as a derived tag.
+devices: [a]
+generate:
+  - {path: n.md, content: "A thought #idea\n"}
+  - {path: b.md, content: "Another #idea\n"}
+steps:
+  - args: [init]
+  - args: [--json, put, n.md]
+    capture: {n: id}
+  - args: [--json, put, b.md]
+    capture: {b: id}
+  - args: [tag, "${b}", idea]
+  - args: [--json, tag-rename, idea, thought]
+    expect:
+      json: {items: 1, derived: 2}
+  - name: the derived-only note gains no user tag
+    args: [--json, show, "${n}"]
+    expect:
+      json: {tags: [], derived_tags: [idea]}
+  - args: [--json, show, "${b}"]
+    expect:
+      json: {tags: [thought], derived_tags: [idea]}
+  - args: [tag-rename, idea, other]
+    expect:
+      stdout_contains: ["2 item(s) keep idea as a derived tag"]

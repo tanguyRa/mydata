@@ -12,7 +12,6 @@ import (
 
 	"github.com/tanguy/mydata/backend/internal/index"
 	"github.com/tanguy/mydata/backend/internal/item"
-	"github.com/tanguy/mydata/backend/internal/query"
 	"github.com/tanguy/mydata/backend/internal/store"
 	"github.com/tanguy/mydata/backend/internal/tag"
 )
@@ -116,12 +115,8 @@ func runFind(e *env, args []string) (result, error) {
 		return nil, err
 	}
 	hits, err := s.Search(strings.Join(args, " "))
-	var qe *query.Error
-	if errors.As(err, &qe) {
-		return nil, &Error{Code: codeBadFilter, Message: qe.Error(), Position: &qe.Pos, exit: exitError}
-	}
 	if err != nil {
-		return nil, tagError(err, "")
+		return nil, queryError(err)
 	}
 	r := findResult{}
 	for _, h := range hits {

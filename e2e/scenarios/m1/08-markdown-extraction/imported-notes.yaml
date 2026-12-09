@@ -1,0 +1,38 @@
+name: imported Markdown notes derive their tags and date too
+description: >
+  Ticket M1-08 with M1-15. `import` stores content through the same path as
+  `put`, so an imported note's #hashtags are derived tags and its front
+  matter date its event date; a re-imported version is derived again.
+devices: [a]
+generate:
+  - {path: notes/ideas/a.md, content: "---\ndate: 2023-04-05\n---\nA thought #idea\n"}
+  - {path: plan.md, content: "A thought #plan\n"}
+steps:
+  - args: [init]
+  - args: [--json, import, notes]
+    expect:
+      json: {added: 1}
+  - name: find tag:idea finds the imported note
+    args: [--json, find, "tag:idea"]
+    expect:
+      json: {0.name: a.md}
+      json_len: {.: 1}
+    capture: {a: 0.id}
+  - args: [--json, show, "${a}"]
+    expect:
+      json: {derived_tags: [idea], event_date_source: content, event_date: "2023-04-05T00:00:00Z"}
+
+  - name: the note changes on disk (written through another item)
+    args: [--json, put, plan.md]
+    capture: {p: id}
+  - args: [get, "${p}", -o, notes/ideas/a.md]
+  - args: [--json, import, notes]
+    expect:
+      json: {updated: 1}
+  - name: the new version's tags replace the old ones
+    args: [--json, show, "${a}"]
+    expect:
+      json: {derived_tags: [plan]}
+  - args: [--json, find, "tag:idea"]
+    expect:
+      json_len: {.: 0}

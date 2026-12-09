@@ -1,0 +1,74 @@
+name: tag-rename renames a tag and its children on every item
+description: >
+  Ticket M1-06, acceptance criterion 3 (user story 14). `tag-rename work job`
+  turns `work` into `job` and `work/clientA` into `job/clientA` on every
+  item; `workshop` and `home/work` are other tags and stay. `tag-rename
+  --json` returns {old, new, items, filters}: the number of items changed
+  and the names of the saved filters rewritten.
+devices: [a]
+generate:
+  - {path: a.txt, content: "a\n"}
+  - {path: b.txt, content: "b\n"}
+  - {path: c.txt, content: "c\n"}
+  - {path: d.txt, content: "d\n"}
+steps:
+  - args: [init]
+  - args: [--json, put, a.txt]
+    capture: {a: id}
+  - args: [--json, put, b.txt]
+    capture: {b: id}
+  - args: [--json, put, c.txt]
+    capture: {c: id}
+  - args: [--json, put, d.txt]
+    capture: {d: id}
+  - args: [tag, "${a}", work/clientA]
+  - args: [tag, "${b}", work/clientA, work/clientB]
+  - args: [tag, "${c}", work]
+  - args: [tag, "${d}", workshop, home/work]
+
+  - name: before, tag:work/clientA
+    args: [--json, find, tag:work/clientA]
+    expect:
+      json_len: {.: 2}
+      json_contains: {.: [{id: "${a}"}, {id: "${b}"}]}
+
+  - name: rename work to job
+    args: [--json, tag-rename, work, job]
+    expect:
+      json: {old: work, new: job, items: 3, filters: []}
+
+  - name: find tag:job/clientA returns what tag:work/clientA returned
+    args: [--json, find, tag:job/clientA]
+    expect:
+      json_len: {.: 2}
+      json_contains:
+        .:
+          - {id: "${a}", tags: [job/clientA]}
+          - {id: "${b}", tags: [job/clientA, job/clientB]}
+  - name: find tag:work returns nothing
+    args: [--json, find, tag:work]
+    expect:
+      json_len: {.: 0}
+  - name: tag:job holds the parent and the children
+    args: [--json, find, tag:job]
+    expect:
+      json_len: {.: 3}
+      json_contains: {.: [{id: "${a}"}, {id: "${b}"}, {id: "${c}", tags: [job]}]}
+  - name: other tags that merely contain work are untouched
+    args: [--json, show, "${d}"]
+    expect:
+      json: {tags: [home/work, workshop]}
+  - args: [--json, tags]
+    expect:
+      json_excludes: {.: [{tag: work}, {tag: work/clientA}, {tag: work/clientB}]}
+      json_contains:
+        .:
+          - {tag: job, count: 1}
+          - {tag: job/clientA, count: 2}
+          - {tag: job/clientB, count: 1}
+          - {tag: workshop, count: 1}
+
+  - name: human output says what changed
+    args: [tag-rename, job/clientB, job/clientC]
+    expect:
+      stdout_regex: ['job/clientB', 'job/clientC', '\b1\b']

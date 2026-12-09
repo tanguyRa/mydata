@@ -60,6 +60,13 @@ func TestIsSystem(t *testing.T) {
 		"client:acme":   false,
 		"types:x":       false,
 		"type/x":        false,
+		// import/<path> (ADR-0003), derived by `mydata import`.
+		"import":           true,
+		"import/docs":      true,
+		"import/docs/work": true,
+		"imports/x":        false,
+		"important":        false,
+		"work/import":      false,
 	} {
 		if got := tag.IsSystem(tg); got != want {
 			t.Errorf("IsSystem(%q) = %v, want %v", tg, got, want)
@@ -85,6 +92,24 @@ func TestSystemTagsDerivedOnPut(t *testing.T) {
 	for _, c := range cases {
 		if got := tag.System(c.file, c.contentType, c.source); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("System(%q, %q, %q) = %q, want %q", c.file, c.contentType, c.source, got, c.want)
+		}
+	}
+}
+
+func TestImportTagOfAFolder(t *testing.T) {
+	for dir, want := range map[string]string{
+		".":            "import",
+		"":             "import",
+		"docs":         "import/docs",
+		"docs/work":    "import/docs/work",
+		"My Documents": "import/My_Documents",
+		".hidden/x":    "import/.hidden/x",
+	} {
+		if got := tag.Import(dir); got != want {
+			t.Errorf("Import(%q) = %q, want %q", dir, got, want)
+		}
+		if !tag.IsSystem(tag.Import(dir)) {
+			t.Errorf("Import(%q) is not a system tag", dir)
 		}
 	}
 }

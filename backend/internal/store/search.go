@@ -33,10 +33,14 @@ type ReindexStats struct {
 // (package query: tag, key:value and date terms, bare words and quoted
 // phrases searched in the items' text), sorted by ID, each with a snippet.
 // A filter that does not parse is a *query.Error; a term the index cannot
-// run is an error wrapping index.ErrInvalidTerm.
+// run is an error wrapping index.ErrInvalidTerm; a `@name` naming no saved
+// filter wraps ErrFilterNotFound.
 func (s *Store) Search(filter string) ([]Hit, error) {
 	e, err := query.Parse(filter)
 	if err != nil {
+		return nil, err
+	}
+	if e, err = s.resolveSaved(e); err != nil {
 		return nil, err
 	}
 	var hits []Hit
