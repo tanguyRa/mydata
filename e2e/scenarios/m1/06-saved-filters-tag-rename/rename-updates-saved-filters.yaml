@@ -1,0 +1,44 @@
+name: tag-rename rewrites the saved filters that mention the tag
+description: >
+  Ticket M1-06 (user stories 12, 14). Decision: saved filters mentioning a
+  renamed tag (or one of its children) are rewritten to use the new tag, so
+  they keep matching the same items; `tag-rename --json` reports their names
+  in `filters`. Filters on other tags are left as saved.
+devices: [a]
+generate:
+  - {path: a.txt, content: "a\n"}
+  - {path: b.txt, content: "b\n"}
+steps:
+  - args: [init]
+  - args: [--json, put, a.txt]
+    capture: {a: id}
+  - args: [--json, put, b.txt]
+    capture: {b: id}
+  - args: [tag, "${a}", work/clientA]
+  - args: [tag, "${b}", work/clientA, work/old]
+  - args: [filter, save, clientA, "tag:work/clientA -tag:work/old"]
+  - args: [filter, save, shop, "tag:workshop"]
+
+  - args: [--json, find, "@clientA"]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${a}"}]}
+
+  - args: [--json, tag-rename, work, job]
+    expect:
+      json: {old: work, new: job, items: 2, filters: [clientA]}
+
+  - name: the saved filter still matches the same items
+    args: [--json, find, "@clientA"]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${a}"}]}
+  - name: it now names the new tag; other filters are unchanged
+    args: [--json, filter, list]
+    expect:
+      json_len: {.: 2}
+      json_contains: {.: [{name: shop, filter: "tag:workshop"}]}
+      json_excludes: {.: [{name: clientA, filter: "tag:work/clientA -tag:work/old"}]}
+  - args: [filter, list]
+    expect:
+      stdout_regex: ['(?m)^clientA\s+.*job/clientA.*$', '(?m)^clientA\s+.*job/old.*$']

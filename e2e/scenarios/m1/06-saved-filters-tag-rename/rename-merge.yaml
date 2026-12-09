@@ -1,0 +1,41 @@
+name: tag-rename onto an existing tag merges them
+description: >
+  Ticket M1-06, acceptance criterion 4 (user story 14). Items tagged
+  `receipts` and `receipt`; `tag-rename receipts receipt` leaves only
+  `receipt`, counted once per item (an item with both counts once).
+devices: [a]
+generate:
+  - {path: x.txt, content: "x\n"}
+  - {path: y.txt, content: "y\n"}
+  - {path: z.txt, content: "z\n"}
+steps:
+  - args: [init]
+  - args: [--json, put, x.txt]
+    capture: {x: id}
+  - args: [--json, put, y.txt]
+    capture: {y: id}
+  - args: [--json, put, z.txt]
+    capture: {z: id}
+  - args: [tag, "${x}", receipts]
+  - args: [tag, "${y}", receipt]
+  - args: [tag, "${z}", receipts, receipt]
+
+  - args: [--json, tag-rename, receipts, receipt]
+    expect:
+      json: {old: receipts, new: receipt, items: 2}
+
+  - name: tags --json shows only receipt with the combined count
+    args: [--json, tags]
+    expect:
+      json_contains: {.: [{tag: receipt, count: 3, system: false}]}
+      json_excludes: {.: [{tag: receipts}]}
+  - name: the merged item carries the tag once
+    args: [--json, show, "${z}"]
+    expect:
+      json: {tags: [receipt]}
+  - args: [--json, find, tag:receipt]
+    expect:
+      json_len: {.: 3}
+  - args: [--json, find, tag:receipts]
+    expect:
+      json_len: {.: 0}

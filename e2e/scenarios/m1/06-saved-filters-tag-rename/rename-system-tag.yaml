@@ -1,0 +1,43 @@
+name: system tags cannot be renamed
+description: >
+  Ticket M1-06, acceptance criterion 5. A system tag (`type:`, `ext:`,
+  `source:`) can be neither the old nor the new tag of `tag-rename`
+  (error code system_tag); a malformed tag is invalid_tag; nothing changes.
+devices: [a]
+generate:
+  - {path: a.txt, content: "a\n"}
+steps:
+  - args: [init]
+  - args: [--json, put, a.txt]
+    capture: {a: id}
+  - args: [tag, "${a}", foo]
+
+  - name: tag-rename type:text foo exits non-zero
+    args: [tag-rename, "type:text", foo]
+    expect:
+      exit: nonzero
+  - args: [--json, tag-rename, "type:text", foo]
+    expect:
+      exit: nonzero
+      json: {error.code: system_tag}
+  - name: renaming onto a system tag is refused too
+    args: [--json, tag-rename, foo, "type:pdf"]
+    expect:
+      exit: nonzero
+      json: {error.code: system_tag}
+  - args: [--json, tag-rename, foo, "a b"]
+    expect:
+      exit: nonzero
+      json: {error.code: invalid_tag}
+  - name: tag-rename needs exactly two tags
+    args: [--json, tag-rename, foo]
+    expect:
+      exit: 2
+      json: {error.code: usage}
+  - name: nothing changed
+    args: [--json, show, "${a}"]
+    expect:
+      json: {tags: [foo]}
+  - args: [--json, find, "type:text"]
+    expect:
+      json_len: {.: 1}
