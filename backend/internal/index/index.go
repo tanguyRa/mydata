@@ -30,9 +30,13 @@
 // another version is dropped and recreated empty, to be refilled):
 //
 //	meta(key, value)             schema version, log position of the content
-//	items(rowid, id, name, content_type, size, event_date, created, text)
+//	items(rowid, id, name, content_type, size, event_date, created, text,
+//	      text_key, fingerprint)
 //	                             indexed on event_date for date: ranges;
-//	                             text is NULL for an item without text
+//	                             text is NULL for an item without text;
+//	                             text_key names what text was derived from
+//	                             and fingerprint the other columns, tags
+//	                             and links (Sync), NULL when unknown
 //	item_text                    FTS5 over items.text: external content,
 //	                             keyed by items.rowid, unicode61 tokenizer
 //	                             (case folding, diacritics removed)
@@ -66,7 +70,8 @@ import (
 // 2: the links table.
 // 3: the items_event_date index (date: terms); dates in Unix seconds.
 // 4: items.text and the item_text full-text table.
-const schemaVersion = "4"
+// 5: items.text_key and items.fingerprint (incremental Sync).
+const schemaVersion = "5"
 
 const fileName = "index.db"
 
@@ -98,7 +103,9 @@ CREATE TABLE items (
 	size         INTEGER NOT NULL,
 	event_date   INTEGER NOT NULL,
 	created      INTEGER NOT NULL,
-	text         TEXT
+	text         TEXT,
+	text_key     TEXT,
+	fingerprint  TEXT
 );
 CREATE VIRTUAL TABLE item_text USING fts5(
 	text,
@@ -158,7 +165,10 @@ func Open(dir string) (*Index, error) {
 
 func open(path string) (*Index, error) {
 	// A file: URI, so the path is escaped (it may hold `?` or `#`).
-	dsn := "file:" + (&url.URL{Path: path}).EscapedPath() + "?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)"
+	// Transactions are IMMEDIATE: every one writes, so it takes the write
+	// lock up front rather than failing to upgrade a read under another
+	// process's write.
+	dsn := "file:" + (&url.URL{Path: path}).EscapedPath() + "?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_txlock=immediate"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("index: open: %w", err)
@@ -235,7 +245,8 @@ type Doc struct {
 }
 
 // ReplaceDocs is ReplaceAt for items with their text: afterwards the index
-// holds exactly docs, their text searchable by full-text terms.
+// holds exactly docs, their text searchable by full-text terms. It records
+// no text keys, so a later Sync re-derives every item.
 func (ix *Index) ReplaceDocs(docs []Doc, position string) error {
 	tx, err := ix.db.Begin()
 	if err != nil {
@@ -247,62 +258,17 @@ func (ix *Index) ReplaceDocs(docs []Doc, position string) error {
 			return fmt.Errorf("index: replace: %w", err)
 		}
 	}
-	insItem, err := tx.Prepare(`INSERT INTO items(id, name, content_type, size, event_date, created, text) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+	w, err := newWriter(tx)
 	if err != nil {
 		return fmt.Errorf("index: replace: %w", err)
 	}
-	defer insItem.Close()
-	insTag, err := tx.Prepare(`INSERT OR IGNORE INTO item_tags(tag, item, system) VALUES (?, ?, ?)`)
-	if err != nil {
-		return fmt.Errorf("index: replace: %w", err)
-	}
-	defer insTag.Close()
-	insLink, err := tx.Prepare(`INSERT OR IGNORE INTO links(src, dst, type) VALUES (?, ?, ?)`)
-	if err != nil {
-		return fmt.Errorf("index: replace: %w", err)
-	}
-	defer insLink.Close()
-	insText, err := tx.Prepare(`INSERT INTO item_text(rowid, text) VALUES (?, ?)`)
-	if err != nil {
-		return fmt.Errorf("index: replace: %w", err)
-	}
-	defer insText.Close()
+	defer w.close()
 	for _, d := range docs {
-		it := d.Item
-		var text any // NULL: no text
-		if d.Text != "" {
-			text = d.Text
-		}
-		res, err := insItem.Exec(it.ID, it.Name, it.ContentType, it.Current().Size, unixSeconds(it.EventDate), unixSeconds(it.Created), text)
-		if err != nil {
-			return fmt.Errorf("index: replace %s: %w", it.ID, err)
-		}
-		rowid, err := res.LastInsertId()
-		if err != nil {
-			return fmt.Errorf("index: replace %s: %w", it.ID, err)
-		}
-		if text != nil {
-			if _, err := insText.Exec(rowid, d.Text); err != nil {
-				return fmt.Errorf("index: replace %s: %w", it.ID, err)
-			}
-		}
-		for _, list := range []struct {
-			tags   []string
-			system bool
-		}{{it.Tags, false}, {it.SystemTags, true}} {
-			for _, t := range list.tags {
-				if _, err := insTag.Exec(t, rowid, list.system); err != nil {
-					return fmt.Errorf("index: replace %s: %w", it.ID, err)
-				}
-			}
-		}
-		for _, l := range it.LinksOut {
-			if _, err := insLink.Exec(l.From, l.To, l.Type); err != nil {
-				return fmt.Errorf("index: replace %s: %w", it.ID, err)
-			}
+		if err := w.insert(d.Item, d.Text, nil, nil); err != nil {
+			return fmt.Errorf("index: replace %s: %w", d.Item.ID, err)
 		}
 	}
-	if _, err := tx.Exec(`INSERT INTO meta(key, value) VALUES ('position', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, position); err != nil {
+	if err := setPosition(tx, position); err != nil {
 		return fmt.Errorf("index: replace: %w", err)
 	}
 	if err := tx.Commit(); err != nil {

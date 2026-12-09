@@ -11,10 +11,12 @@
 //
 // Callers only ever go through this package. Items are not stored: every
 // read rebuilds the item model from the operation log (package item). The
-// index records the log position it was built from and is rebuilt from the
-// item model, with the text of text items read from the chunk store
-// (package extract), when a query finds it behind the log (or missing), so
-// writes never touch it. Reindex rebuilds it unconditionally.
+// index records the log position it was built from and is brought up to
+// date from the item model when a query finds it behind the log (or
+// missing), so writes never touch it. The update is incremental: only items
+// whose indexed state changed are rewritten, and text is read from the
+// chunk store and extracted (package extract) only for items whose current
+// content changed. Reindex rebuilds it from scratch.
 package store
 
 import (
@@ -28,6 +30,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/tanguy/mydata/backend/internal/chunk"
@@ -488,11 +491,15 @@ func (s *Store) withIndex(f func(*index.Index, *item.Model) error) (err error) {
 		return err
 	}
 	if have != pos {
-		docs, err := s.docs(m.Items())
-		if err != nil {
-			return err
+		// Another derivation may have indexed different rows or text for
+		// the same item state: start over. Otherwise only the items that
+		// changed since are re-derived (index.Sync).
+		if derivation, _, _ := strings.Cut(have, " "); derivation != indexDerivation {
+			if err := ix.ReplaceDocs(nil, ""); err != nil {
+				return err
+			}
 		}
-		if err := ix.ReplaceDocs(docs, pos); err != nil {
+		if err := ix.Sync(m.Items(), pos, texts{s}); err != nil {
 			return err
 		}
 	}

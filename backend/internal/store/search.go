@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/tanguy/mydata/backend/internal/extract"
 	"github.com/tanguy/mydata/backend/internal/index"
@@ -95,20 +96,31 @@ func hasText(it item.Item) bool {
 	return extract.Has(it.ContentType, it.Current().Size)
 }
 
-// docs reads the text of every item that has one, for the index.
-func (s *Store) docs(items []item.Item) ([]index.Doc, error) {
-	docs := make([]index.Doc, len(items))
-	var buf bytes.Buffer
-	for i, it := range items {
-		docs[i].Item = it
-		if !hasText(it) {
-			continue
-		}
-		buf.Reset()
-		if err := s.chunks.Get(it.Current().Chunks, &buf); err != nil {
-			return nil, fmt.Errorf("store: read %s for the index: %w", it.ID, err)
-		}
-		docs[i].Text, _ = extract.Text(it.ContentType, buf.Bytes())
+// extractText is extract.Text; tests count the calls.
+var extractText = extract.Text
+
+// texts gives the index the text of items (index.Texts): an item's text
+// derives from its content type and its current version's chunks.
+type texts struct{ s *Store }
+
+func (t texts) Key(it item.Item) string {
+	if !hasText(it) {
+		return ""
 	}
-	return docs, nil
+	var b strings.Builder
+	b.WriteString(it.ContentType)
+	for _, id := range it.Current().Chunks {
+		b.WriteByte(' ')
+		b.WriteString(id.String())
+	}
+	return b.String()
+}
+
+func (t texts) Text(it item.Item) (string, error) {
+	var buf bytes.Buffer
+	if err := t.s.chunks.Get(it.Current().Chunks, &buf); err != nil {
+		return "", fmt.Errorf("store: read %s for the index: %w", it.ID, err)
+	}
+	text, _ := extractText(it.ContentType, buf.Bytes())
+	return text, nil
 }

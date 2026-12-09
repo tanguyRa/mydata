@@ -197,3 +197,50 @@ func TestReindexOfAnEmptyStore(t *testing.T) {
 		t.Errorf("Reindex = %+v, %v; want zero stats", stats, err)
 	}
 }
+
+func TestIndexUpdateOnlyExtractsChangedItems(t *testing.T) {
+	dir, s := fixtureStore(t)
+	extracted := store.CountExtractions(t)
+	allResults(t, s)
+	if *extracted != 3 {
+		t.Fatalf("first find extracted %d items, want the 3 text items", *extracted)
+	}
+
+	*extracted = 0
+	e := put(t, s, "e.txt", "another invoice\n")
+	searchHits(t, s, "invoice")
+	if *extracted != 1 {
+		t.Errorf("find after one put extracted %d items, want 1", *extracted)
+	}
+
+	*extracted = 0
+	if _, err := s.Tag(e.ID, []string{"work"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Rename(e.ID, "e2.txt"); err != nil {
+		t.Fatal(err)
+	}
+	searchHits(t, s, "invoice")
+	if *extracted != 0 {
+		t.Errorf("find after tag and rename extracted %d items, want 0", *extracted)
+	}
+
+	*extracted = 0
+	if _, _, err := s.PutVersion(e.ID, strings.NewReader("a receipt now\n")); err != nil {
+		t.Fatal(err)
+	}
+	incremental := allResults(t, s)
+	if *extracted != 1 {
+		t.Errorf("find after a new version extracted %d items, want 1", *extracted)
+	}
+	if got := hitIDs(searchHits(t, s, "receipt")); !slices.Equal(got, []string{e.ID}) {
+		t.Errorf("Search(receipt) = %q, want the new version's item", got)
+	}
+
+	if err := os.RemoveAll(filepath.Join(dir, "index")); err != nil {
+		t.Fatal(err)
+	}
+	if full := allResults(t, s); !reflect.DeepEqual(incremental, full) {
+		t.Errorf("incremental results differ from a full rebuild:\nincremental %+v\nfull        %+v", incremental, full)
+	}
+}

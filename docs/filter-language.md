@@ -95,8 +95,10 @@ text: they are found by their tags and dates only.
 its text around the match (`snippet` in `--json`; absent for a filter
 without words).
 
-The full-text index is part of the index, rebuilt from the items and their
-content: `mydata reindex` drops and rebuilds it.
+The full-text index is part of the index, derived from the items and their
+content. `find` brings it up to date incrementally (only items changed since
+are rewritten, and only items whose content changed are re-read);
+`mydata reindex` drops and rebuilds it from scratch.
 
 ## Dates
 
