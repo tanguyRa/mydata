@@ -7,6 +7,7 @@ case "$1" in
   pwd) pwd ;;
   catfile) cat "$2" ;;
   write) printf '%s' "$3" > "$2" ;;
+  copy) cat "$2" > "$3" ;;
   json) printf '{"id":"item-42","n":3,"nested":{"list":[1,"two",true]},"none":null}\n' ;;
   twodocs) printf '{}\n{}\n' ;;
   init)

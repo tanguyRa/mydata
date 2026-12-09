@@ -1,0 +1,39 @@
+name: get, show or rename of an unknown ID fails with not_found
+description: >
+  Ticket M1-02, acceptance criterion 4.
+devices: [a]
+fixtures: fixtures
+steps:
+  - args: [init]
+  - name: a store with one item
+    args: [put, notes.txt]
+
+  - name: get of an unknown ID
+    args: [--json, get, 01ARZ3NDEKTSV4RRFFQ69G5FAV]
+    expect:
+      exit: nonzero
+      json: {error.code: not_found}
+      json_present: [error.message]
+  - name: show of an unknown ID
+    args: [--json, show, 01ARZ3NDEKTSV4RRFFQ69G5FAV]
+    expect:
+      exit: nonzero
+      json: {error.code: not_found}
+  - name: rename of an unknown ID
+    args: [--json, rename, 01ARZ3NDEKTSV4RRFFQ69G5FAV, x]
+    expect:
+      exit: nonzero
+      json: {error.code: not_found}
+  - name: get -o of an unknown ID writes no file
+    args: [--json, get, 01ARZ3NDEKTSV4RRFFQ69G5FAV, -o, out.txt]
+    expect:
+      exit: nonzero
+      json: {error.code: not_found}
+      files:
+        - {path: out.txt, exists: false}
+  - name: human get of an unknown ID reports on stderr
+    args: [get, not-an-id]
+    expect:
+      exit: nonzero
+      stdout: ""
+      stderr_contains: [not-an-id]

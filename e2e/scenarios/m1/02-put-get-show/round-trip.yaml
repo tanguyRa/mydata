@@ -1,0 +1,49 @@
+name: put a text, a binary and an empty file; get returns identical bytes
+description: >
+  Ticket M1-02, acceptance criterion 1 (user stories 2, 3). Each command is a
+  new process, so this also shows the data survives across runs. `get <id>`
+  writes the content to stdout, `get <id> -o <path>` to a file.
+devices: [a]
+fixtures: fixtures
+steps:
+  - args: [init]
+
+  - name: put a text file
+    args: [--json, put, notes.txt]
+    capture: {text_id: id}
+  - name: put a binary file
+    args: [--json, put, photo.bin]
+    capture: {bin_id: id}
+  - name: put an empty file
+    args: [--json, put, empty.txt]
+    capture: {empty_id: id}
+
+  - name: get the text item to stdout
+    args: [get, "${text_id}"]
+    expect:
+      stdout_file: notes.txt
+  - name: get the binary item to stdout
+    args: [get, "${bin_id}"]
+    expect:
+      stdout_file: photo.bin
+  - name: get the empty item to stdout
+    args: [get, "${empty_id}"]
+    expect:
+      stdout: ""
+
+  - name: get the text item to a file
+    args: [get, "${text_id}", -o, notes.out]
+    expect:
+      stdout: ""
+      files:
+        - {path: notes.out, same_as: notes.txt}
+  - name: get the binary item to a file
+    args: [get, "${bin_id}", -o, "${workdir}/photo.out"]
+    expect:
+      files:
+        - {path: photo.out, same_as: photo.bin}
+  - name: get the empty item to a file creates an empty file
+    args: [get, "${empty_id}", -o, empty.out]
+    expect:
+      files:
+        - {path: empty.out, same_as: empty.txt}

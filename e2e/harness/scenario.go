@@ -51,16 +51,22 @@ type Step struct {
 // Expect lists the assertions for a step. Unset fields are not checked,
 // except Exit, which defaults to 0.
 type Expect struct {
-	Exit           *ExitCode      `yaml:"exit"`
-	Stdout         *string        `yaml:"stdout"`
-	StdoutContains []string       `yaml:"stdout_contains"`
-	StdoutRegex    []string       `yaml:"stdout_regex"`
+	Exit           *ExitCode `yaml:"exit"`
+	Stdout         *string   `yaml:"stdout"`
+	StdoutContains []string  `yaml:"stdout_contains"`
+	StdoutRegex    []string  `yaml:"stdout_regex"`
+	// StdoutFile is a file (relative to the working dir, or absolute) whose
+	// bytes stdout must equal exactly; for binary output such as `get`.
+	StdoutFile     *string        `yaml:"stdout_file"`
 	Stderr         *string        `yaml:"stderr"`
 	StderrContains []string       `yaml:"stderr_contains"`
 	StderrRegex    []string       `yaml:"stderr_regex"`
 	JSON           map[string]any `yaml:"json"`
 	JSONPresent    []string       `yaml:"json_present"`
-	Files          []FileExpect   `yaml:"files"`
+	// JSONRegex maps a JSON path to a regular expression its value must
+	// match; non-string values are matched in their compact JSON form.
+	JSONRegex map[string]string `yaml:"json_regex"`
+	Files     []FileExpect      `yaml:"files"`
 }
 
 // FileExpect checks a file after a step. Path is relative to the scenario's
@@ -70,6 +76,9 @@ type FileExpect struct {
 	Exists   *bool    `yaml:"exists"`
 	Content  *string  `yaml:"content"`
 	Contains []string `yaml:"contains"`
+	// SameAs is another file (same path rules) whose bytes this file must
+	// equal exactly; for binary round trips.
+	SameAs *string `yaml:"same_as"`
 }
 
 // ExitCode is either an exact exit code or "nonzero".

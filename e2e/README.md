@@ -57,16 +57,21 @@ steps:
       stdout: "exact text"    # exact match
       stdout_contains: [a, b]
       stdout_regex: ['^id: \w+']
+      stdout_file: fixtures-copy.bin   # stdout must equal this file's bytes exactly
       stderr: "..."           # stderr, stderr_contains, stderr_regex likewise
       json:                   # stdout must be exactly one JSON document
         error.code: already_initialised   # dotted path; numeric segments index arrays
         items.0.tags: [a, b]              # any JSON value
       json_present: [error.message]       # path exists, any value
+      json_regex:                         # value matches (non-strings in compact JSON)
+        id: '^[0-9A-Z]{26}$'
       files:                  # relative to the working dir, or absolute via ${home.a}
         - path: out/report.md
           exists: true        # default true
           content: "exact"
           contains: [part]
+        - path: out/copy.bin
+          same_as: photo.bin  # byte-for-byte equal to another file (same path rules)
     capture:                  # save JSON values for later steps
       item_id: id
   - device: a

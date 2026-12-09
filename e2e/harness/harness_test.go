@@ -218,6 +218,78 @@ func TestFailuresAreReported(t *testing.T) {
 	}
 }
 
+func TestBinaryOutputAndJSONRegex(t *testing.T) {
+	src := `
+name: binary comparisons
+devices: [a]
+fixtures: ` + fixturesDir(t) + `
+steps:
+  - name: stdout equals a binary file byte for byte
+    args: [catfile, bin.dat]
+    expect:
+      stdout_file: bin.dat
+  - name: empty stdout equals an empty file
+    args: [write, empty, ""]
+  - args: [echo]
+    expect:
+      stdout_file: "${workdir}/empty"
+  - name: a written file equals another byte for byte
+    args: [copy, bin.dat, copy.dat]
+    expect:
+      files:
+        - path: copy.dat
+          same_as: "${workdir}/bin.dat"
+  - name: json values matched by regex, strings and numbers
+    args: [json]
+    expect:
+      json_regex:
+        id: '^item-\d+$'
+        n: '^3$'
+        nested.list: '^\[1,'
+`
+	if err := runYAML(t, src); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBinaryAndRegexFailuresAreReported(t *testing.T) {
+	fx := fixturesDir(t)
+	cases := []struct {
+		name, steps, want string
+	}{
+		{"stdout_file differs", `
+  - args: [echo, abc]
+    expect: {stdout_file: ` + fx + `/hello.txt}`, "stdout: not the bytes of " + fx + "/hello.txt: want 14 bytes, got 3 bytes, first difference at offset 0"},
+		{"stdout_file missing", `
+  - args: [echo, abc]
+    expect: {stdout_file: nope.bin}`, "stdout_file nope.bin:"},
+		{"same_as differs", `
+  - args: [write, f.bin, "hello fixturX"]
+    expect: {files: [{path: f.bin, same_as: ` + fx + `/hello.txt}]}`, "file f.bin: not the bytes of " + fx + "/hello.txt: want 14 bytes, got 13 bytes, first difference at offset 12"},
+		{"same_as missing other", `
+  - args: [write, f.bin, x]
+    expect: {files: [{path: f.bin, same_as: nope}]}`, "file f.bin: same_as:"},
+		{"json_regex mismatch", `
+  - args: [json]
+    expect: {json_regex: {id: '^x'}}`, `json id: want it to match /^x/, got "item-42"`},
+		{"json_regex missing", `
+  - args: [json]
+    expect: {json_regex: {nope: '.'}}`, "json nope: missing"},
+		{"json_regex bad pattern", `
+  - args: [json]
+    expect: {json_regex: {id: '('}}`, "bad regex"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			err := runYAML(t, "name: fails\ndevices: [a]\nsteps:"+tc.steps+"\n")
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("want an error containing %q, got:\n%v", tc.want, err)
+			}
+		})
+	}
+}
+
 func TestRunStopsAtFirstFailingStep(t *testing.T) {
 	err := runYAML(t, `
 name: stops

@@ -13,9 +13,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"time"
+
+	"github.com/tanguy/mydata/backend/internal/item"
 )
 
 // FormatVersion is the on-disk format written by Init.
@@ -32,6 +36,10 @@ var (
 	ErrAlreadyInitialised = errors.New("data directory already holds a mydata store")
 	// ErrNotInitialised is returned by Open on a directory with no store.
 	ErrNotInitialised = errors.New("data directory holds no mydata store")
+	// ErrNotFound is returned for an item ID the store does not hold.
+	ErrNotFound = errors.New("no such item")
+
+	errNotImplemented = errors.New("store: not implemented")
 )
 
 type manifest struct {
@@ -43,6 +51,7 @@ type manifest struct {
 type Store struct {
 	dir      string
 	manifest manifest
+	now      func() time.Time
 }
 
 // Status summarises a store.
@@ -53,8 +62,17 @@ type Status struct {
 	BytesUsed int64  `json:"bytes_used"`
 }
 
+// Option configures an opened store.
+type Option func(*Store)
+
+// WithClock sets the wall clock used to stamp operations (default
+// time.Now); the CLI passes MYDATA_FAKE_NOW through it.
+func WithClock(now func() time.Time) Option {
+	return func(s *Store) { s.now = now }
+}
+
 // Init creates a main storage in dir, creating dir if needed.
-func Init(dir string) (*Store, error) {
+func Init(dir string, opts ...Option) (*Store, error) {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, err
@@ -86,7 +104,7 @@ func Init(dir string) (*Store, error) {
 }
 
 // Open opens the store in dir.
-func Open(dir string) (*Store, error) {
+func Open(dir string, opts ...Option) (*Store, error) {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, err
@@ -133,3 +151,28 @@ func (s *Store) Status() (Status, error) {
 	}
 	return Status{Path: s.dir, Role: s.manifest.Role, Items: 0, BytesUsed: used}, nil
 }
+
+// PutInput describes content being put as a new item.
+type PutInput struct {
+	// Name is the display name (the caller defaults it to the file's base name).
+	Name string
+	// ModTime is the file's modification time, used as the event date; zero
+	// means the time of the put.
+	ModTime time.Time
+}
+
+// Put stores the content of r as a new item and returns it. The content
+// type is detected from the name and the content.
+func (s *Store) Put(r io.Reader, in PutInput) (item.Item, error) {
+	return item.Item{}, errNotImplemented
+}
+
+// Item returns the item with the given ID, or an error wrapping ErrNotFound.
+func (s *Store) Item(id string) (item.Item, error) { return item.Item{}, errNotImplemented }
+
+// Get writes the current content of item id to w, or returns an error
+// wrapping ErrNotFound (writing nothing).
+func (s *Store) Get(id string, w io.Writer) error { return errNotImplemented }
+
+// Rename changes the display name of item id and returns the item.
+func (s *Store) Rename(id, name string) (item.Item, error) { return item.Item{}, errNotImplemented }

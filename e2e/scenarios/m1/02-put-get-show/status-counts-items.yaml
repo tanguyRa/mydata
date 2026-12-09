@@ -1,0 +1,19 @@
+name: status --json reports items 3 after three puts
+description: >
+  Ticket M1-02, acceptance criterion 5 (user story 30). A rename does not
+  change the count.
+devices: [a]
+fixtures: fixtures
+steps:
+  - args: [init]
+  - args: [--json, put, notes.txt]
+    capture: {id: id}
+  - args: [put, photo.bin]
+  - args: [put, empty.txt]
+  - args: [--json, status]
+    expect:
+      json: {items: 3}
+  - args: [rename, "${id}", renamed]
+  - args: [--json, status]
+    expect:
+      json: {items: 3}

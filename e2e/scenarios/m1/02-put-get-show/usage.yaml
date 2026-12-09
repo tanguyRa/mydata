@@ -1,0 +1,28 @@
+name: put, get, show and rename reject a wrong command line
+description: >
+  Ticket M1-02. Missing arguments are usage errors (exit 2); putting a file
+  that does not exist fails without creating an item.
+devices: [a]
+fixtures: fixtures
+steps:
+  - args: [init]
+  - args: [--json, put]
+    expect: {exit: 2, json: {error.code: usage}}
+  - args: [--json, get]
+    expect: {exit: 2, json: {error.code: usage}}
+  - args: [--json, show]
+    expect: {exit: 2, json: {error.code: usage}}
+  - args: [--json, rename, only-an-id]
+    expect: {exit: 2, json: {error.code: usage}}
+  - name: put of a missing file
+    args: [--json, put, missing.txt]
+    expect:
+      exit: 1
+      json_present: [error.code, error.message]
+  - args: [--json, status]
+    expect: {json: {items: 0}}
+  - name: put before init
+    args: [--json, --data-dir, "${workdir}/nowhere", put, notes.txt]
+    expect:
+      exit: 1
+      json: {error.code: not_initialised}

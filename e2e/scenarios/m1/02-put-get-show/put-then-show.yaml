@@ -1,0 +1,67 @@
+name: put --json returns an id; show --json returns the id, name and size
+description: >
+  Ticket M1-02, acceptance criterion 2 (user stories 2, 6, 7). Item IDs are
+  ULIDs. The display name defaults to the file's base name, or --name.
+  `show` prints the item's metadata: id, name, size (bytes), content type,
+  event date, created time and version count. With MYDATA_FAKE_NOW set,
+  the created time is that instant (RFC 3339, UTC).
+devices: [a]
+fixtures: fixtures
+env:
+  MYDATA_FAKE_NOW: "2026-03-01T10:00:00Z"
+steps:
+  - args: [init]
+
+  - name: put --json returns a ULID
+    args: [put, docs/report.md, --json]
+    expect:
+      json_regex:
+        id: '^[0-9A-HJKMNP-TV-Z]{26}$'
+    capture: {id: id}
+
+  - name: show --json returns the item's metadata
+    args: [show, "${id}", --json]
+    expect:
+      json:
+        id: "${id}"
+        name: report.md
+        size: 29
+        versions: 1
+        created_at: "2026-03-01T10:00:00Z"
+      json_present: [content_type, event_date]
+
+  - name: put with --name after the file
+    args: [put, notes.txt, --name, Shopping list, --json]
+    capture: {notes_id: id}
+  - name: --name sets the display name; a text file is text/plain
+    args: [show, "${notes_id}", --json]
+    expect:
+      json:
+        id: "${notes_id}"
+        name: Shopping list
+        size: 29
+        versions: 1
+      json_regex:
+        content_type: '^text/plain'
+        event_date: '^\d{4}-\d{2}-\d{2}'
+
+  - name: binary and empty files report their size
+    args: [--json, put, photo.bin]
+    capture: {bin_id: id}
+  - args: [--json, show, "${bin_id}"]
+    expect:
+      json: {name: photo.bin, size: 4261}
+  - args: [--json, put, empty.txt]
+    capture: {empty_id: id}
+  - args: [--json, show, "${empty_id}"]
+    expect:
+      json: {name: empty.txt, size: 0, versions: 1}
+
+  - name: human put prints the new ID
+    args: [put, notes.txt]
+    expect:
+      stdout_regex: ['\b[0-9A-HJKMNP-TV-Z]{26}\b']
+  - name: human show prints the ID, name and size
+    args: [show, "${id}"]
+    expect:
+      stdout_contains: ["${id}", report.md, "29"]

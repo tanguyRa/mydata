@@ -1,0 +1,34 @@
+name: rename changes the name in show; the ID is unchanged; get still works
+description: >
+  Ticket M1-02, acceptance criterion 3 (user stories 6, 7). `rename <id>
+  <name>` changes the display name only; it adds no version.
+devices: [a]
+fixtures: fixtures
+steps:
+  - args: [init]
+  - args: [--json, put, photo.bin]
+    capture: {id: id}
+
+  - name: rename
+    args: [rename, "${id}", Holiday photo]
+  - name: show has the new name and the same ID
+    args: [--json, show, "${id}"]
+    expect:
+      json:
+        id: "${id}"
+        name: Holiday photo
+        size: 4261
+        versions: 1
+  - name: get still returns identical bytes
+    args: [get, "${id}"]
+    expect:
+      stdout_file: photo.bin
+
+  - name: rename --json reports the item
+    args: [--json, rename, "${id}", Beach]
+    expect:
+      json: {id: "${id}", name: Beach}
+  - name: the latest rename wins
+    args: [--json, show, "${id}"]
+    expect:
+      json: {id: "${id}", name: Beach}

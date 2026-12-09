@@ -228,8 +228,11 @@ func (r *runner) check(st Step, o outcome) []string {
 
 	r.checkText("stdout", o.stdout, exp.Stdout, exp.StdoutContains, exp.StdoutRegex, fail)
 	r.checkText("stderr", o.stderr, exp.Stderr, exp.StderrContains, exp.StderrRegex, fail)
+	if exp.StdoutFile != nil {
+		r.checkStdoutFile(*exp.StdoutFile, o.stdout, fail)
+	}
 
-	if len(exp.JSON) > 0 || len(exp.JSONPresent) > 0 {
+	if len(exp.JSON) > 0 || len(exp.JSONPresent) > 0 || len(exp.JSONRegex) > 0 {
 		doc, err := parseJSON(o.stdout)
 		if err != nil {
 			fail("stdout: %v", err)
@@ -253,6 +256,9 @@ func (r *runner) check(st Step, o outcome) []string {
 				if _, ok := lookup(doc, path); !ok {
 					fail("json %s: missing", path)
 				}
+			}
+			for _, path := range sortedKeys(exp.JSONRegex) {
+				r.checkJSONRegex(doc, path, exp.JSONRegex[path], fail)
 			}
 		}
 	}
@@ -299,14 +305,75 @@ func (r *runner) checkText(stream, got string, exact *string, contains, regexes 
 	}
 }
 
-func (r *runner) checkFile(f FileExpect, fail func(string, ...any)) {
-	p, err := r.expand(f.Path)
+func (r *runner) checkJSONRegex(doc any, path, pattern string, fail func(string, ...any)) {
+	pat, err := r.expand(pattern)
 	if err != nil {
-		fail("file %s: %v", f.Path, err)
+		fail("json %s: %v", path, err)
 		return
+	}
+	rx, err := regexp.Compile(pat)
+	if err != nil {
+		fail("json %s: bad regex %q: %v", path, pat, err)
+		return
+	}
+	got, ok := lookup(doc, path)
+	if !ok {
+		fail("json %s: missing (want a match for /%s/)", path, pat)
+		return
+	}
+	if s := scalarString(got); !rx.MatchString(s) {
+		fail("json %s: want it to match /%s/, got %s", path, pat, show(got))
+	}
+}
+
+// resolvePath expands variables in p and makes it absolute, relative to
+// the working directory.
+func (r *runner) resolvePath(p string) (string, error) {
+	p, err := r.expand(p)
+	if err != nil {
+		return "", err
 	}
 	if !filepath.IsAbs(p) {
 		p = filepath.Join(r.workdir, p)
+	}
+	return p, nil
+}
+
+func (r *runner) checkStdoutFile(path, got string, fail func(string, ...any)) {
+	p, err := r.resolvePath(path)
+	if err != nil {
+		fail("stdout_file %s: %v", path, err)
+		return
+	}
+	want, err := os.ReadFile(p)
+	if err != nil {
+		fail("stdout_file %s: %v", path, err)
+		return
+	}
+	if diff := bytesDiff(want, []byte(got)); diff != "" {
+		fail("stdout: not the bytes of %s: %s", path, diff)
+	}
+}
+
+// bytesDiff describes how got differs from want, or returns "" if equal.
+// It reports sizes and the first differing offset rather than dumping
+// possibly binary content.
+func bytesDiff(want, got []byte) string {
+	if bytes.Equal(want, got) {
+		return ""
+	}
+	i := 0
+	for i < len(want) && i < len(got) && want[i] == got[i] {
+		i++
+	}
+	return fmt.Sprintf("want %d bytes, got %d bytes, first difference at offset %d", len(want), len(got), i)
+}
+
+func (r *runner) checkFile(f FileExpect, fail func(string, ...any)) {
+	p, err := r.resolvePath(f.Path)
+	if err != nil {
+		fail("file %s: %v", f.Path, err)
+		return
 	}
 	data, err := os.ReadFile(p)
 	exists := err == nil
@@ -327,6 +394,16 @@ func (r *runner) checkFile(f FileExpect, fail func(string, ...any)) {
 	}
 	if !exists {
 		return
+	}
+	if f.SameAs != nil {
+		other, err := r.resolvePath(*f.SameAs)
+		if err != nil {
+			fail("file %s: same_as: %v", f.Path, err)
+		} else if want, err := os.ReadFile(other); err != nil {
+			fail("file %s: same_as: %v", f.Path, err)
+		} else if diff := bytesDiff(want, data); diff != "" {
+			fail("file %s: not the bytes of %s: %s", f.Path, *f.SameAs, diff)
+		}
 	}
 	if f.Content != nil {
 		want, err := r.expand(*f.Content)
