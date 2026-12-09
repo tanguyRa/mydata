@@ -1,0 +1,63 @@
+name: unlink removes a link
+description: >
+  Ticket M1-10, acceptance criterion 4. `unlink A B` removes the
+  `references` link; `find linked:<B>` is then empty and neither item lists
+  it. `unlink --type` removes only that type; unlinking a link that does
+  not exist is a no-op.
+devices: [a]
+fixtures: fixtures
+steps:
+  - args: [init]
+  - args: [--json, put, alpha.md]
+    capture: {a: id}
+  - args: [--json, put, beta.md]
+    capture: {b: id}
+
+  - args: [link, "${a}", "${b}"]
+  - args: [--json, find, "linked:${b}"]
+    expect:
+      json_len: {.: 1}
+
+  - name: unlink A B
+    args: [--json, unlink, "${a}", "${b}"]
+    expect:
+      json: {from: "${a}", to: "${b}", type: references}
+  - name: find linked:B is then empty
+    args: [--json, find, "linked:${b}"]
+    expect:
+      json_len: {.: 0}
+  - args: [--json, find, "links-to:${b}"]
+    expect:
+      json_len: {.: 0}
+  - name: neither item lists the link
+    args: [--json, show, "${a}"]
+    expect:
+      json_len: {links.outgoing: 0, links.incoming: 0}
+  - args: [--json, show, "${b}"]
+    expect:
+      json_len: {links.outgoing: 0, links.incoming: 0}
+
+  - name: unlinking again is a no-op
+    args: [--json, unlink, "${a}", "${b}"]
+
+  - name: unlink --type removes only that type
+    args: [link, "${a}", "${b}"]
+  - args: [link, "${a}", "${b}", --type, attachment-of]
+  - args: [unlink, "${a}", "${b}", --type, attachment-of]
+  - args: [--json, show, "${a}"]
+    expect:
+      json_len: {links.outgoing: 1}
+      json: {links.outgoing.0: {id: "${b}", name: beta.md, type: references}}
+  - args: [--json, find, "linked:${b}/attachment-of"]
+    expect:
+      json_len: {.: 0}
+  - args: [--json, find, "linked:${b}"]
+    expect:
+      json_len: {.: 1}
+
+  - name: a link and its removal survive a relink
+    args: [link, "${a}", "${b}", --type, attachment-of]
+  - args: [--json, find, "linked:${b}/attachment-of"]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${a}"}]}

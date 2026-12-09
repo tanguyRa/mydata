@@ -1,0 +1,38 @@
+name: edit refuses a binary item unless --force
+description: >
+  Ticket M1-13, acceptance criterion 4. Only items whose type: tag is text,
+  markdown or csv are editable; others fail with error code not_text, and
+  --force edits them anyway.
+devices: [a]
+fixtures: fixtures
+generate:
+  - {path: blob.bin, size: 4KiB, seed: 7}
+env:
+  EDITOR: "sh ${workdir}/editors/append-line.sh .bin"
+steps:
+  - args: [init]
+  - args: [--json, put, blob.bin]
+    capture: {id: id}
+  - args: [--json, show, "${id}"]
+    expect:
+      json_contains: {system_tags: [type:binary]}
+  - name: edit without --force is refused
+    args: [--json, edit, "${id}"]
+    expect:
+      exit: nonzero
+      json: {error.code: not_text}
+  - name: human mode mentions --force
+    args: [edit, "${id}"]
+    expect:
+      exit: nonzero
+      stderr_contains: [--force]
+  - args: [--json, show, "${id}"]
+    expect:
+      json: {versions: 1}
+  - name: --force edits it anyway
+    args: [--json, edit, "${id}", --force]
+    expect:
+      json: {id: "${id}", versions: 2, unchanged: false}
+  - args: [--json, show, "${id}"]
+    expect:
+      json: {size: 4116}

@@ -1,0 +1,69 @@
+name: date ranges have inclusive bounds
+description: >
+  Ticket M1-05, acceptance criterion 4. `date:2024-01..2024-06` covers every
+  instant from the start of the first period to the end of the last one
+  (UTC); comparisons `<`, `<=`, `>`, `>=` work on whole periods.
+devices: [a]
+generate:
+  - {path: before.txt, content: "before\n", mtime: "2023-12-31T23:59:59Z"}
+  - {path: first.txt, content: "first\n", mtime: "2024-01-01T00:00:00Z"}
+  - {path: middle.txt, content: "middle\n", mtime: "2024-03-15T12:00:00Z"}
+  - {path: last.txt, content: "last\n", mtime: "2024-06-30T23:59:59Z"}
+  - {path: after.txt, content: "after\n", mtime: "2024-07-01T00:00:00Z"}
+steps:
+  - args: [init]
+  - args: [--json, put, before.txt]
+    capture: {before: id}
+  - args: [--json, put, first.txt]
+    capture: {first: id}
+  - args: [--json, put, middle.txt]
+    capture: {middle: id}
+  - args: [--json, put, last.txt]
+    capture: {last: id}
+  - args: [--json, put, after.txt]
+    capture: {after: id}
+
+  - name: date:2024-01..2024-06 includes both bounds
+    args: [--json, find, "date:2024-01..2024-06"]
+    expect:
+      json_len: {.: 3}
+      json_contains: {.: [{id: "${first}"}, {id: "${middle}"}, {id: "${last}"}]}
+  - name: a range of days
+    args: [--json, find, "date:2024-01-01..2024-03-15"]
+    expect:
+      json_len: {.: 2}
+      json_contains: {.: [{id: "${first}"}, {id: "${middle}"}]}
+  - name: date:2024 is the whole year
+    args: [--json, find, "date:2024"]
+    expect:
+      json_len: {.: 4}
+      json_excludes: {.: [{id: "${before}"}]}
+  - name: date:<=2024-06 includes June
+    args: [--json, find, "date:<=2024-06"]
+    expect:
+      json_len: {.: 4}
+      json_excludes: {.: [{id: "${after}"}]}
+  - name: date:<2024-06 excludes June
+    args: [--json, find, "date:<2024-06"]
+    expect:
+      json_len: {.: 3}
+      json_contains: {.: [{id: "${before}"}, {id: "${first}"}, {id: "${middle}"}]}
+  - name: date:>=2024-01 includes January
+    args: [--json, find, "date:>=2024-01"]
+    expect:
+      json_len: {.: 4}
+      json_excludes: {.: [{id: "${before}"}]}
+  - name: date:>2024-06 starts in July
+    args: [--json, find, "date:>2024-06"]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${after}"}]}
+  - name: date:<=2024 is up to the end of 2024
+    args: [--json, find, "date:<=2024"]
+    expect:
+      json_len: {.: 5}
+  - name: a negated range
+    args: [--json, find, "-date:2024-01..2024-06"]
+    expect:
+      json_len: {.: 2}
+      json_contains: {.: [{id: "${before}"}, {id: "${after}"}]}

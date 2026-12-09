@@ -12,6 +12,7 @@ import (
 
 	"github.com/tanguy/mydata/backend/internal/index"
 	"github.com/tanguy/mydata/backend/internal/item"
+	"github.com/tanguy/mydata/backend/internal/query"
 	"github.com/tanguy/mydata/backend/internal/store"
 	"github.com/tanguy/mydata/backend/internal/tag"
 )
@@ -98,16 +99,22 @@ func writeTable(w io.Writer, rows [][]string) {
 	}
 }
 
+// runFind joins its arguments with spaces and parses them as one filter
+// (docs/filter-language.md). It takes no flags, so that a leading `-tag:x`
+// is a negated term.
 func runFind(e *env, args []string) (result, error) {
-	terms, err := parseFlags(flags("find"), args, 1, math.MaxInt)
-	if err != nil {
-		return nil, err
+	if len(args) == 0 {
+		return nil, usageError("find: missing filter (see `mydata help`)")
 	}
 	s, err := e.openStore()
 	if err != nil {
 		return nil, err
 	}
-	items, err := s.Find(terms)
+	items, err := s.Query(strings.Join(args, " "))
+	var qe *query.Error
+	if errors.As(err, &qe) {
+		return nil, &Error{Code: codeBadFilter, Message: qe.Error(), Position: &qe.Pos, exit: exitError}
+	}
 	if err != nil {
 		return nil, tagError(err, "")
 	}

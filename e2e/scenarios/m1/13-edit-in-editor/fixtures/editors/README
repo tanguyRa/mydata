@@ -1,0 +1,4 @@
+Fake editors for the edit scenarios. mydata runs $VISUAL / $EDITOR as a
+shell command with the temp file appended, so EDITOR="sh <script> .md"
+runs the script with $1 = the expected extension and $2 = the file.
+Each script first checks the file has the item's extension (exit 3 if not).

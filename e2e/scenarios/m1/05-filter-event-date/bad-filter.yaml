@@ -1,0 +1,53 @@
+name: a filter that does not parse is bad_filter with a position
+description: >
+  Ticket M1-05, acceptance criterion 5. A parse error exits non-zero with
+  error.code bad_filter and error.position, the 0-based byte offset in the
+  filter (its arguments joined with single spaces) where the error is.
+devices: [a]
+generate:
+  - {path: f.txt, content: "f\n"}
+steps:
+  - args: [init]
+  - args: [--json, put, f.txt]
+
+  - name: find "tag:(oops"
+    args: [--json, find, "tag:(oops"]
+    expect:
+      exit: nonzero
+      json: {error.code: bad_filter, error.position: 4}
+      json_present: [error.message]
+  - name: the human form shows the position too
+    args: [find, "tag:(oops"]
+    expect:
+      exit: nonzero
+      stderr_contains: ["4"]
+  - name: an unclosed group fails at the end
+    args: [--json, find, "(tag:a"]
+    expect:
+      exit: nonzero
+      json: {error.code: bad_filter, error.position: 6}
+  - name: a dangling or fails at the end, positions count across arguments
+    args: [--json, find, tag:a, or]
+    expect:
+      exit: nonzero
+      json: {error.code: bad_filter, error.position: 8}
+  - name: an unmatched closing parenthesis
+    args: [--json, find, "tag:a )"]
+    expect:
+      exit: nonzero
+      json: {error.code: bad_filter, error.position: 6}
+  - name: an unterminated quote fails at the quote
+    args: [--json, find, 'tag:"work']
+    expect:
+      exit: nonzero
+      json: {error.code: bad_filter, error.position: 4}
+  - name: an invalid date fails at the value
+    args: [--json, find, "tag:a date:2024-13"]
+    expect:
+      exit: nonzero
+      json: {error.code: bad_filter, error.position: 11}
+  - name: an empty value
+    args: [--json, find, "tag:"]
+    expect:
+      exit: nonzero
+      json: {error.code: bad_filter, error.position: 4}

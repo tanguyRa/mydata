@@ -1,0 +1,23 @@
+name: text and csv items are editable without --force, with their extension
+description: >
+  Ticket M1-13, "What to build": text, markdown and csv items are editable;
+  the temp file has the item's extension (the fake editor checks it).
+devices: [a]
+fixtures: fixtures
+steps:
+  - args: [init]
+  - args: [--json, put, notes.txt]
+    capture: {txt: id}
+  - args: [--json, put, data.csv]
+    capture: {csv: id}
+  - args: [--json, edit, "${txt}"]
+    env: {EDITOR: "sh ${workdir}/editors/append-line.sh .txt"}
+    expect:
+      json: {id: "${txt}", versions: 2}
+  - args: [--json, edit, "${csv}"]
+    env: {EDITOR: "sh ${workdir}/editors/append-line.sh .csv"}
+    expect:
+      json: {id: "${csv}", versions: 2}
+  - args: [get, "${csv}"]
+    expect:
+      stdout: "a,b\n1,2\nadded by the editor\n"

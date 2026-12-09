@@ -3,14 +3,23 @@
 // and always rebuildable from the item model: deleting its directory loses
 // nothing.
 //
-// Find terms (ANDed):
+// Queries run a parsed filter (package query) as one SQL statement. Terms:
 //   - tag:<path>   matches a tag equal to <path> or below it (`tag:work`
 //     matches `work` and `work/clientA`, not `workshop`)
 //   - <key>:<value> matches that exact key:value tag, user or system
 //     (`client:acme`, `type:markdown`, `ext:pdf`)
+//   - date: matches the event date (items.event_date) in a range
+//   - links-to:<id>[/<type>]    items with a link to <id>
+//   - linked-from:<id>[/<type>] items <id> links to
+//   - linked:<id>[/<type>]      either direction
+//     The optional /<type> keeps only links of that type
+//     (`linked:01J.../attachment-of`); IDs hold no `/`.
 //
-// Terms are normalised like tags (package tag) and matched literally and
-// case-sensitively.
+// Keys with their own meaning are dispatched through termConditions;
+// full-text terms are not run yet (ErrInvalidTerm).
+//
+// Tag terms are normalised like tags (package tag) and matched literally
+// and case-sensitively; link terms match the ID and type exactly.
 //
 // Storage: one SQLite database, index.db, in the index directory (pure-Go
 // driver modernc.org/sqlite). Schema (version in meta; a database with
@@ -18,10 +27,13 @@
 //
 //	meta(key, value)             schema version, log position of the content
 //	items(rowid, id, name, content_type, size, event_date, created)
+//	                             indexed on event_date for date: ranges
 //	item_tags(tag, item, system) one row per tag an item carries
+//	links(src, dst, type)        one row per link, by item ID
 //
 // items keeps an integer rowid so a full-text table can later use it as an
-// external-content key; dates are Unix nanoseconds so filters can compare
+// external-content key; dates are Unix seconds (rounded down; nanoseconds
+// would only hold years 1678 to 2262) so filters can compare
 // ranges; item_tags is keyed by (tag, item) so a hierarchical term is one
 // range scan (`tag = p OR p/ <= tag < p0`, `0` being the byte after `/`).
 package index
@@ -36,18 +48,20 @@ import (
 	"strings"
 
 	"github.com/tanguy/mydata/backend/internal/item"
-	"github.com/tanguy/mydata/backend/internal/tag"
+	"github.com/tanguy/mydata/backend/internal/query"
 
 	_ "modernc.org/sqlite" // registers the "sqlite" database/sql driver
 )
 
 // schemaVersion is bumped whenever the schema changes; the index is then
 // rebuilt rather than migrated.
-const schemaVersion = "1"
+// 2: the links table.
+// 3: the items_event_date index (date: terms); dates in Unix seconds.
+const schemaVersion = "3"
 
 const fileName = "index.db"
 
-// ErrInvalidTerm is returned by Find for a term it cannot parse.
+// ErrInvalidTerm is returned by Query and Find for a term they cannot run.
 var ErrInvalidTerm = errors.New("invalid find term")
 
 // TagCount is one tag and the number of items carrying it.
@@ -83,6 +97,14 @@ CREATE TABLE item_tags (
 	PRIMARY KEY (tag, item)
 ) WITHOUT ROWID;
 CREATE INDEX item_tags_item ON item_tags(item);
+CREATE INDEX items_event_date ON items(event_date);
+CREATE TABLE links (
+	src  TEXT NOT NULL,
+	dst  TEXT NOT NULL,
+	type TEXT NOT NULL,
+	PRIMARY KEY (src, dst, type)
+) WITHOUT ROWID;
+CREATE INDEX links_dst ON links(dst, src);
 `
 
 // Open opens the index stored in dir, creating dir and an empty index if
@@ -186,7 +208,7 @@ func (ix *Index) ReplaceAt(items []item.Item, position string) error {
 		return fmt.Errorf("index: replace: %w", err)
 	}
 	defer tx.Rollback()
-	for _, q := range []string{`DELETE FROM item_tags`, `DELETE FROM items`} {
+	for _, q := range []string{`DELETE FROM links`, `DELETE FROM item_tags`, `DELETE FROM items`} {
 		if _, err := tx.Exec(q); err != nil {
 			return fmt.Errorf("index: replace: %w", err)
 		}
@@ -201,8 +223,13 @@ func (ix *Index) ReplaceAt(items []item.Item, position string) error {
 		return fmt.Errorf("index: replace: %w", err)
 	}
 	defer insTag.Close()
+	insLink, err := tx.Prepare(`INSERT OR IGNORE INTO links(src, dst, type) VALUES (?, ?, ?)`)
+	if err != nil {
+		return fmt.Errorf("index: replace: %w", err)
+	}
+	defer insLink.Close()
 	for _, it := range items {
-		res, err := insItem.Exec(it.ID, it.Name, it.ContentType, it.Current().Size, it.EventDate.UnixNano(), it.Created.UnixNano())
+		res, err := insItem.Exec(it.ID, it.Name, it.ContentType, it.Current().Size, unixSeconds(it.EventDate), unixSeconds(it.Created))
 		if err != nil {
 			return fmt.Errorf("index: replace %s: %w", it.ID, err)
 		}
@@ -220,6 +247,11 @@ func (ix *Index) ReplaceAt(items []item.Item, position string) error {
 				}
 			}
 		}
+		for _, l := range it.LinksOut {
+			if _, err := insLink.Exec(l.From, l.To, l.Type); err != nil {
+				return fmt.Errorf("index: replace %s: %w", it.ID, err)
+			}
+		}
 	}
 	if _, err := tx.Exec(`INSERT INTO meta(key, value) VALUES ('position', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, position); err != nil {
 		return fmt.Errorf("index: replace: %w", err)
@@ -235,61 +267,20 @@ func (ix *Index) ReplaceAt(items []item.Item, position string) error {
 // compares it with the log's to tell whether the index is up to date.
 func (ix *Index) Position() (string, error) { return ix.meta("position") }
 
-// Find returns the IDs of the items matching every term, sorted.
+// Find returns the IDs of the items matching every term, sorted: each
+// term is one `key:value` term of the filter language (Query); a term
+// without a key is an error wrapping ErrInvalidTerm.
 func (ix *Index) Find(terms []string) ([]string, error) {
-	var where []string
-	var args []any
+	and := make(query.And, 0, len(terms))
 	for _, term := range terms {
-		cond, a, err := parseTerm(term)
-		if err != nil {
-			return nil, err
+		k, v, ok := strings.Cut(strings.TrimSpace(term), ":")
+		if !ok {
+			and = append(and, query.Text{Value: term})
+			continue
 		}
-		where = append(where, cond)
-		args = append(args, a...)
+		and = append(and, query.Term{Key: k, Value: v})
 	}
-	q := `SELECT id FROM items`
-	if len(where) > 0 {
-		q += ` WHERE ` + strings.Join(where, ` AND `)
-	}
-	q += ` ORDER BY id`
-	rows, err := ix.db.Query(q, args...)
-	if err != nil {
-		return nil, fmt.Errorf("index: find: %w", err)
-	}
-	defer rows.Close()
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, fmt.Errorf("index: find: %w", err)
-		}
-		ids = append(ids, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("index: find: %w", err)
-	}
-	return ids, nil
-}
-
-// parseTerm turns a find term into an SQL condition on items, with its
-// arguments.
-func parseTerm(term string) (string, []any, error) {
-	const has = `EXISTS (SELECT 1 FROM item_tags t WHERE t.item = items.rowid AND `
-	if path, ok := strings.CutPrefix(strings.TrimSpace(term), tag.KeyTag+":"); ok {
-		p, err := tag.Normalize(path)
-		if err != nil {
-			return "", nil, fmt.Errorf("%w %q: %v", ErrInvalidTerm, term, err)
-		}
-		return has + `(t.tag = ? OR (t.tag >= ? AND t.tag < ?)))`, []any{p, p + "/", p + "0"}, nil
-	}
-	t, err := tag.Normalize(term)
-	if err != nil {
-		return "", nil, fmt.Errorf("%w %q: %v", ErrInvalidTerm, term, err)
-	}
-	if !strings.Contains(t, ":") {
-		return "", nil, fmt.Errorf("%w %q: use tag:%s for a tag, or key:value", ErrInvalidTerm, term, t)
-	}
-	return has + `t.tag = ?)`, []any{t}, nil
+	return ix.Query(and)
 }
 
 // Tags lists every tag carried by at least one item, with its item count,

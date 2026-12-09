@@ -243,17 +243,20 @@ func (s *Store) Put(r io.Reader, in PutInput) (item.Item, error) {
 		return item.Item{}, err
 	}
 	now := s.now()
-	eventDate := in.ModTime
+	eventDate, dateSource := in.ModTime, item.DateSourceMtime
 	if eventDate.IsZero() {
-		eventDate = now
+		eventDate, dateSource = now, item.DateSourceIngested
 	}
 	id := item.NewID(now)
 	op, err := item.CreateOp(id, item.Create{
 		Name:        in.Name,
 		ContentType: contentType,
 		EventDate:   eventDate,
-		Version:     item.Version{Chunks: ids, Size: cr.n},
-		SystemTags:  tag.System(fileName, contentType, in.Source),
+		// The event date precedence (PRD): override, source-specific dates
+		// (later tickets), mtime, ingestion time.
+		EventDateSource: dateSource,
+		Version:         item.Version{Chunks: ids, Size: cr.n},
+		SystemTags:      tag.System(fileName, contentType, in.Source),
 	})
 	if err != nil {
 		return item.Item{}, err
@@ -319,17 +322,68 @@ func (s *Store) Get(id string, w io.Writer) error {
 
 // Rename changes the display name of item id and returns the item.
 func (s *Store) Rename(id, name string) (item.Item, error) {
-	if _, err := s.Item(id); err != nil {
-		return item.Item{}, err
+	return s.appendItemOp(id, func() (oplog.Op, error) { return item.RenameOp(id, name) })
+}
+
+// ErrVersionNotFound is returned for a version number an item does not
+// have (versions are numbered from 1, oldest first).
+var ErrVersionNotFound = errors.New("no such version")
+
+// PutVersion stores the content of r as a new current version of item id
+// and returns the item. If the content is identical to the current
+// version, nothing is stored or logged and added is false. An unknown id
+// returns an error wrapping ErrNotFound.
+//
+// The item keeps its name, content type and event date: a version only
+// changes the content.
+func (s *Store) PutVersion(id string, r io.Reader) (it item.Item, added bool, err error) {
+	if it, err = s.Item(id); err != nil {
+		return item.Item{}, false, err
 	}
-	op, err := item.RenameOp(id, name)
+	// Chunking is deterministic, so identical bytes give the identical
+	// chunk list, and storing them again writes nothing (chunks dedup).
+	cr := &countingReader{r: r}
+	ids, err := s.chunks.Put(cr)
 	if err != nil {
-		return item.Item{}, err
+		return item.Item{}, false, err
+	}
+	v := item.Version{Chunks: ids, Size: cr.n}
+	if it.Current().SameContent(v) {
+		return it, false, nil
+	}
+	op, err := item.VersionOp(id, v)
+	if err != nil {
+		return item.Item{}, false, err
 	}
 	if _, err := s.log.Append(op); err != nil {
-		return item.Item{}, err
+		return item.Item{}, false, err
 	}
-	return s.Item(id)
+	it, err = s.Item(id)
+	return it, err == nil, err
+}
+
+// GetVersion writes version n (1-based) of item id to w. It returns an
+// error wrapping ErrNotFound for an unknown item and ErrVersionNotFound
+// for an unknown version, writing nothing.
+func (s *Store) GetVersion(id string, n int, w io.Writer) error {
+	it, err := s.Item(id)
+	if err != nil {
+		return err
+	}
+	v, err := Version(it, n)
+	if err != nil {
+		return err
+	}
+	return s.chunks.Get(v.Chunks, w)
+}
+
+// Version returns version n (1-based) of it, or an error wrapping
+// ErrVersionNotFound.
+func Version(it item.Item, n int) (item.Version, error) {
+	if n < 1 || n > len(it.Versions) {
+		return item.Version{}, fmt.Errorf("%w: %d of %s (it has %d)", ErrVersionNotFound, n, it.ID, len(it.Versions))
+	}
+	return it.Versions[n-1], nil
 }
 
 // Tag adds user tags to item id and returns the item. Tags are normalised
@@ -376,26 +430,6 @@ func (s *Store) changeTags(id string, raw []string, newOp func(string, []string)
 	return s.Item(id)
 }
 
-// Find returns the items matching every term (see package index), sorted
-// by ID. A term it cannot parse is an error wrapping index.ErrInvalidTerm.
-func (s *Store) Find(terms []string) ([]item.Item, error) {
-	var items []item.Item
-	err := s.withIndex(func(ix *index.Index, m *item.Model) error {
-		ids, err := ix.Find(terms)
-		if err != nil {
-			return err
-		}
-		items = make([]item.Item, 0, len(ids))
-		for _, id := range ids {
-			if it, ok := m.Item(id); ok {
-				items = append(items, it)
-			}
-		}
-		return nil
-	})
-	return items, err
-}
-
 // Tags lists every tag carried by at least one item, with its item count,
 // sorted by tag.
 func (s *Store) Tags() ([]index.TagCount, error) {
@@ -412,7 +446,10 @@ func (s *Store) Tags() ([]index.TagCount, error) {
 // model's op kinds, the system tags). Bump it when that changes: a binary
 // that derives differently then rebuilds an index another one wrote at the
 // same log position (an older binary skips op kinds it does not know).
-const indexDerivation = "d1"
+// d2: item.version (the index keeps the current version's size).
+// d3: item.link / item.unlink (the links table).
+// d4: item.set_date (the event date override and its source).
+const indexDerivation = "d4"
 
 // withIndex opens the index, brings it up to date with the operation log
 // and calls f with it and the item model it reflects.

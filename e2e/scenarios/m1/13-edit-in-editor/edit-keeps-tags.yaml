@@ -1,0 +1,26 @@
+name: after editing a markdown note it keeps its user and system tags
+description: >
+  Ticket M1-13, acceptance criterion 5 (the part that does not need M1-08):
+  a version made by edit keeps the item's user tags, and its system tags
+  still describe the content.
+devices: [a]
+fixtures: fixtures
+env:
+  EDITOR: "sh ${workdir}/editors/append-line.sh .md"
+steps:
+  - args: [init]
+  - args: [--json, put, note.md]
+    capture: {id: id}
+  - args: [tag, "${id}", home/shopping]
+  - args: [--json, edit, "${id}"]
+    expect:
+      json: {versions: 2}
+  - args: [--json, show, "${id}"]
+    expect:
+      json:
+        tags: [home/shopping]
+        system_tags: [ext:md, source:cli, type:markdown]
+  - args: [--json, find, tag:home, type:markdown]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${id}"}]}

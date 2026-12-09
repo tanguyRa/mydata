@@ -1,0 +1,30 @@
+name: after editing a markdown note, derived tags reflect the new content
+description: >
+  Ticket M1-13, acceptance criterion 5 (ties M1-08 to versions). The note's
+  #idea hashtag becomes #done in an edit: the derived tags are recomputed
+  from the new version, so tag:idea no longer matches and tag:done does.
+pending: needs M1-08 (Markdown hashtags as derived tags); remove this line when it lands
+devices: [a]
+fixtures: fixtures
+env:
+  EDITOR: "sh ${workdir}/editors/idea-to-done.sh .md"
+steps:
+  - args: [init]
+  - args: [--json, put, idea.md]
+    capture: {id: id}
+  - args: [--json, find, tag:idea]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${id}"}]}
+  - args: [--json, edit, "${id}"]
+    expect:
+      json: {id: "${id}", versions: 2}
+  - name: the removed hashtag no longer matches
+    args: [--json, find, tag:idea]
+    expect:
+      json_len: {.: 0}
+  - name: the new hashtag matches
+    args: [--json, find, tag:done]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${id}"}]}

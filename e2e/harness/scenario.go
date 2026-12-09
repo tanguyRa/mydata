@@ -20,9 +20,12 @@ import (
 
 // Scenario is one acceptance scenario loaded from a data file.
 type Scenario struct {
-	Name        string   `yaml:"name"`
-	Description string   `yaml:"description"`
-	Devices     []string `yaml:"devices"`
+	Name        string `yaml:"name"`
+	Description string `yaml:"description"`
+	// Pending, when set, says why the scenario cannot pass yet (typically
+	// the ticket it waits for); the suite skips it with that reason.
+	Pending string   `yaml:"pending"`
+	Devices []string `yaml:"devices"`
 	// Fixtures is a directory, relative to the scenario file, whose contents
 	// are copied into the scenario's working directory before the first step.
 	Fixtures string `yaml:"fixtures"`

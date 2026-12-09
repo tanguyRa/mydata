@@ -22,8 +22,11 @@ type itemResult struct {
 	Size        int64  `json:"size"`
 	ContentType string `json:"content_type"`
 	EventDate   string `json:"event_date"`
-	CreatedAt   string `json:"created_at"`
-	Versions    int    `json:"versions"`
+	// EventDateSource is where EventDate comes from: override, mtime or
+	// ingested.
+	EventDateSource string `json:"event_date_source"`
+	CreatedAt       string `json:"created_at"`
+	Versions        int    `json:"versions"`
 	// Tags are the user tags; SystemTags those derived on put.
 	Tags       []string `json:"tags"`
 	SystemTags []string `json:"system_tags"`
@@ -33,16 +36,17 @@ type itemResult struct {
 
 func newItemResult(it item.Item) itemResult {
 	return itemResult{
-		ID:          it.ID,
-		Name:        it.Name,
-		Size:        it.Current().Size,
-		ContentType: it.ContentType,
-		EventDate:   it.EventDate.UTC().Format(time.RFC3339),
-		CreatedAt:   it.Created.UTC().Format(time.RFC3339),
-		Versions:    len(it.Versions),
-		Tags:        nonNil(it.Tags),
-		SystemTags:  nonNil(it.SystemTags),
-		Chunks:      len(it.Current().Chunks),
+		ID:              it.ID,
+		Name:            it.Name,
+		Size:            it.Current().Size,
+		ContentType:     it.ContentType,
+		EventDate:       it.EventDate.UTC().Format(time.RFC3339),
+		EventDateSource: it.EventDateSource,
+		CreatedAt:       it.Created.UTC().Format(time.RFC3339),
+		Versions:        len(it.Versions),
+		Tags:            nonNil(it.Tags),
+		SystemTags:      nonNil(it.SystemTags),
+		Chunks:          len(it.Current().Chunks),
 	}
 }
 
@@ -59,7 +63,7 @@ func (r itemResult) human(w io.Writer) {
 	fmt.Fprintf(w, "Name:         %s\n", r.Name)
 	fmt.Fprintf(w, "Size:         %d bytes\n", r.Size)
 	fmt.Fprintf(w, "Content type: %s\n", r.ContentType)
-	fmt.Fprintf(w, "Event date:   %s\n", r.EventDate)
+	fmt.Fprintf(w, "Event date:   %s (%s)\n", r.EventDate, r.EventDateSource)
 	fmt.Fprintf(w, "Created:      %s\n", r.CreatedAt)
 	fmt.Fprintf(w, "Versions:     %d\n", r.Versions)
 	fmt.Fprintf(w, "Tags:         %s\n", strings.Join(r.Tags, " "))
@@ -67,8 +71,13 @@ func (r itemResult) human(w io.Writer) {
 	fmt.Fprintf(w, "Chunks:       %d\n", r.Chunks)
 }
 
-// putResult prints only the new ID in human mode, so scripts can capture it.
-type putResult struct{ itemResult }
+// putResult prints only the item's ID in human mode, so scripts can
+// capture it. Unchanged reports a put --item of the current content,
+// which adds no version.
+type putResult struct {
+	itemResult
+	Unchanged bool `json:"unchanged"`
+}
 
 func (r putResult) human(w io.Writer) { fmt.Fprintln(w, r.ID) }
 
@@ -85,9 +94,13 @@ func itemError(err error, id string) error {
 func runPut(e *env, args []string) (result, error) {
 	fs := flags("put")
 	name := fs.String("name", "", "display name (default: the file's base name)")
+	itemID := fs.String("item", "", "store the file as a new version of this item")
 	pos, err := parseFlags(fs, args, 1, 1)
 	if err != nil {
 		return nil, err
+	}
+	if *itemID != "" && *name != "" {
+		return nil, usageError("put: --name cannot be used with --item (a new version keeps the item's name; use rename)")
 	}
 	s, err := e.openStore()
 	if err != nil {
@@ -106,6 +119,9 @@ func runPut(e *env, args []string) (result, error) {
 	if !info.Mode().IsRegular() {
 		return nil, newError(codeFileError, "%s is not a regular file", path)
 	}
+	if *itemID != "" {
+		return putVersion(e, s, *itemID, f)
+	}
 	in := store.PutInput{Name: *name, ModTime: info.ModTime(), FileName: filepath.Base(path), Source: tag.SourceCLI}
 	if in.Name == "" {
 		in.Name = filepath.Base(path)
@@ -114,7 +130,7 @@ func runPut(e *env, args []string) (result, error) {
 	if err != nil {
 		return nil, err
 	}
-	return putResult{newItemResult(it)}, nil
+	return putResult{itemResult: newItemResult(it)}, nil
 }
 
 // get
@@ -122,6 +138,7 @@ func runPut(e *env, args []string) (result, error) {
 func runGet(e *env, args []string) (result, error) {
 	fs := flags("get")
 	out := fs.String("o", "", "write to this file instead of stdout")
+	version := versionFlag(fs)
 	pos, err := parseFlags(fs, args, 1, 1)
 	if err != nil {
 		return nil, err
@@ -131,6 +148,9 @@ func runGet(e *env, args []string) (result, error) {
 		return nil, err
 	}
 	id := pos[0]
+	if n, ok := version(); ok {
+		return getVersion(s, id, n, *out, e.stdout)
+	}
 	if *out == "" {
 		return nil, itemError(s.Get(id, e.stdout), id)
 	}
@@ -187,7 +207,7 @@ func runShow(e *env, args []string) (result, error) {
 	if err != nil {
 		return nil, itemError(err, pos[0])
 	}
-	return newItemResult(it), nil
+	return newShowResult(s, it)
 }
 
 // rename

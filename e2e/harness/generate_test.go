@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRandomBytesIsSplitMix64LittleEndian(t *testing.T) {
@@ -89,6 +90,8 @@ func TestGenerateValidation(t *testing.T) {
 		"  - {path: a, copy_of: b}\n":                                  "not an earlier generated file",
 		"  - {path: a, size: 5}\n  - {path: b, copy_of: a, size: 5}\n": "copy_of excludes",
 		"  - {path: a, size: 5, patch: {offset: x, size: 1}}\n":        "patch offset",
+		"  - {path: a, content: hi, size: 5}\n":                        "content excludes",
+		"  - {path: a, content: hi, mtime: 2019-05-01}\n":              "invalid mtime",
 	}
 	for yaml, want := range cases {
 		if _, err := loadYAML(t, head+yaml); err == nil || !strings.Contains(err.Error(), want) {
@@ -178,5 +181,38 @@ steps:
 	}
 	if _, err := loadYAML(t, "name: x\ndevices: [a]\nsteps:\n  - args: [a]\n    expect: {json_num: {n: \"about 3\"}}\n"); err == nil || !strings.Contains(err.Error(), "must start with one of") {
 		t.Errorf("want a load error for a bad comparison, got %v", err)
+	}
+}
+
+func TestGeneratedContentAndMtime(t *testing.T) {
+	root := t.TempDir()
+	src := `
+name: content and mtime
+devices: [a]
+generate:
+  - {path: n.txt, content: "hello\n", mtime: "2019-05-01T12:00:00Z"}
+  - {path: e.txt, content: ""}
+steps:
+  - args: [catfile, n.txt]
+    expect:
+      stdout: "hello\n"
+`
+	sc, err := loadYAML(t, src)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if err := Run(t.Context(), sc, Config{Binary: fakeBin(t), Root: root}); err != nil {
+		t.Fatal(err)
+	}
+	work := filepath.Join(root, "work")
+	info, err := os.Stat(filepath.Join(work, "n.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := time.Date(2019, 5, 1, 12, 0, 0, 0, time.UTC); !info.ModTime().Equal(want) {
+		t.Errorf("n.txt mtime = %v, want %v", info.ModTime(), want)
+	}
+	if e, err := os.ReadFile(filepath.Join(work, "e.txt")); err != nil || len(e) != 0 {
+		t.Errorf("e.txt = %q, %v; want empty", e, err)
 	}
 }

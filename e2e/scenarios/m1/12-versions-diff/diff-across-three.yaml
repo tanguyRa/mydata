@@ -1,0 +1,34 @@
+name: diff <id> 1 3 across three versions
+description: >
+  Ticket M1-12, acceptance criterion 3. Any two versions can be compared;
+  the default still compares the last two.
+devices: [a]
+fixtures: fixtures
+steps:
+  - args: [init]
+  - args: [--json, put, list-v1.txt]
+    capture: {id: id}
+  - args: [put, list-v2.txt, --item, "${id}"]
+  - args: [put, list-v3.txt, --item, "${id}"]
+  - args: [--json, show, "${id}"]
+    expect:
+      json: {versions: 3}
+  - name: diff 1 3
+    args: [diff, "${id}", "1", "3"]
+    expect:
+      stdout_contains:
+        - "@@ -1,3 +1,4 @@\n milk\n-eggs\n-bread\n+cheese\n+butter\n+jam\n"
+  - name: the default compares 2 and 3
+    args: [diff, "${id}"]
+    expect:
+      stdout_contains:
+        - "@@ -1,3 +1,4 @@\n milk\n-eggs\n+cheese\n butter\n+jam\n"
+  - name: comparing a version with itself prints no diff
+    args: [diff, "${id}", "2", "2"]
+    expect:
+      stdout: ""
+  - name: an unknown version fails with not_found
+    args: [--json, diff, "${id}", "1", "4"]
+    expect:
+      exit: nonzero
+      json: {error.code: not_found}

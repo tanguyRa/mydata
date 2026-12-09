@@ -1,0 +1,32 @@
+name: quoted values
+description: >
+  Ticket M1-05 (grammar): a value may be written in double quotes, so it can
+  hold characters the grammar would otherwise read (parentheses, spaces);
+  quoted or not, it is the same value. (Tags themselves hold no spaces.)
+devices: [a]
+generate:
+  - {path: p.txt, content: "p\n"}
+  - {path: q.txt, content: "q\n"}
+steps:
+  - args: [init]
+  - args: [--json, put, p.txt]
+    capture: {p: id}
+  - args: [--json, put, q.txt]
+    capture: {q: id}
+  - args: [tag, "${p}", work/clientA]
+  - args: [tag, "${q}", "client:acme(old)"]
+  - name: a quoted tag path is the same as an unquoted one
+    args: [--json, find, 'tag:"work/clientA"']
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${p}"}]}
+  - name: a quoted key:value value holding parentheses
+    args: [--json, find, 'client:"acme(old)"']
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${q}"}]}
+  - name: a quoted value inside a group
+    args: [--json, find, '(tag:"work" or client:"acme(old)")']
+    expect:
+      json_len: {.: 2}
+      json_contains: {.: [{id: "${p}"}, {id: "${q}"}]}

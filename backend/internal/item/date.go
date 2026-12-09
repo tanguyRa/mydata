@@ -1,0 +1,48 @@
+package item
+
+import (
+	"time"
+
+	"github.com/tanguy/mydata/backend/internal/oplog"
+)
+
+// Event date sources (Item.EventDateSource), by precedence (PRD): a user
+// override, then source-specific dates (later tickets), then the import
+// mtime, then the ingestion time.
+const (
+	DateSourceOverride = "override"
+	DateSourceMtime    = "mtime"
+	DateSourceIngested = "ingested"
+)
+
+// KindSetDate sets or clears the user's event date override (last writer,
+// by HLC, wins).
+const KindSetDate = "item.set_date"
+
+// setDateBody is the body of item.set_date; a nil Date clears the
+// override.
+type setDateBody struct {
+	Date *time.Time `json:"date"`
+}
+
+// SetDateOp returns the operation overriding item id's event date with d
+// (kept in UTC).
+func SetDateOp(id string, d time.Time) (oplog.Op, error) {
+	u := d.UTC()
+	return newOp(KindSetDate, id, setDateBody{Date: &u})
+}
+
+// ClearDateOp returns the operation dropping item id's event date
+// override, so its event date is the one it had before any override.
+func ClearDateOp(id string) (oplog.Op, error) {
+	return newOp(KindSetDate, id, setDateBody{})
+}
+
+// applySetDate applies an item.set_date body to e.
+func (e *entry) applySetDate(b setDateBody) {
+	if b.Date == nil {
+		e.EventDate, e.EventDateSource = e.baseDate, e.baseSource
+		return
+	}
+	e.EventDate, e.EventDateSource = b.Date.UTC(), DateSourceOverride
+}

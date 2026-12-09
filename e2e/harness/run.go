@@ -131,7 +131,7 @@ func (r *runner) env(st Step) ([]string, error) {
 	var env []string
 	for _, kv := range os.Environ() {
 		// The binary under test must only see the configuration the scenario gives it.
-		if strings.HasPrefix(kv, "MYDATA_") || strings.HasPrefix(kv, "HOME=") || strings.HasPrefix(kv, "EDITOR=") {
+		if strings.HasPrefix(kv, "MYDATA_") || strings.HasPrefix(kv, "HOME=") || strings.HasPrefix(kv, "EDITOR=") || strings.HasPrefix(kv, "VISUAL=") {
 			continue
 		}
 		env = append(env, kv)

@@ -1,0 +1,17 @@
+name: diff of binary versions of different sizes reports "binary, sizes differ"
+description: >
+  Ticket M1-12, "What to build": binary items report "binary, sizes differ"
+  instead of a line diff.
+devices: [a]
+generate:
+  - {path: small.bin, size: 1KiB, seed: 1}
+  - {path: larger.bin, size: 2KiB, seed: 2}
+steps:
+  - args: [init]
+  - args: [--json, put, small.bin]
+    capture: {id: id}
+  - args: [put, larger.bin, --item, "${id}"]
+  - args: [diff, "${id}"]
+    expect:
+      stdout_contains: ["binary, sizes differ"]
+      stdout_regex: ['\b1024\b', '\b2048\b']

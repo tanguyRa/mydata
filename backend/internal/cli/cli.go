@@ -42,6 +42,9 @@ const (
 	codeInvalidTag         = "invalid_tag"
 	codeSystemTag          = "system_tag"
 	codeInvalidTerm        = "invalid_term"
+	codeBadFilter          = "bad_filter"
+	codeInvalidDate        = "invalid_date"
+	codeInvalidLinkType    = "invalid_link_type"
 )
 
 // Error is a failure reported to the user, with a stable machine-readable
@@ -49,7 +52,10 @@ const (
 type Error struct {
 	Code    string
 	Message string
-	exit    int
+	// Position, when set, is the 0-based byte offset of the error in the
+	// command's input ("error.position" of --json output; bad_filter).
+	Position *int
+	exit     int
 }
 
 func (e *Error) Error() string { return e.Message }
@@ -80,13 +86,19 @@ func commands() []command {
 	return []command{
 		{name: "init", summary: "create a main storage in the data directory", run: runInit},
 		{name: "status", summary: "show the storage path, item count and bytes used", run: runStatus},
-		{name: "put", args: "<file> [--name <name>]", summary: "store a file as a new item and print its ID", run: runPut},
-		{name: "get", args: "<id> [-o <path>]", summary: "write an item's content to stdout or a file", run: runGet},
+		{name: "put", args: "<file> [--name <name> | --item <id>]", summary: "store a file as a new item (or a new version of an item) and print its ID", run: runPut},
+		{name: "get", args: "<id> [--version <n>] [-o <path>]", summary: "write an item's content (current or given version) to stdout or a file", run: runGet},
 		{name: "show", args: "<id>", summary: "show an item's metadata", run: runShow},
 		{name: "rename", args: "<id> <name>", summary: "change an item's display name", run: runRename},
+		{name: "edit", args: "<id> [--force]", summary: "edit an item's current version in $VISUAL / $EDITOR and store the result as a new version", run: runEdit},
+		{name: "versions", args: "<id>", summary: "list an item's versions", run: runVersions},
+		{name: "diff", args: "<id> [<v1> [<v2>]]", summary: "line diff of two versions (default: previous vs current)", run: runDiff},
 		{name: "tag", args: "<id> <tag>...", summary: "add tags to an item (work/clientA, client:acme)", run: runTag},
 		{name: "untag", args: "<id> <tag>...", summary: "remove tags from an item", run: runUntag},
-		{name: "find", args: "<term>...", summary: "list items matching every term (tag:work, client:acme, ext:pdf)", run: runFind},
+		{name: "link", args: "<from> <to> [--type <type>]", summary: "link an item to another (type default: references)", run: runLink},
+		{name: "unlink", args: "<from> <to> [--type <type>]", summary: "remove a link between two items", run: runUnlink},
+		{name: "find", args: "<filter>...", summary: "list items matching a filter (tag:x type:pdf -tag:paid date:>2024-03)", run: runFind},
+		{name: "set-date", args: "<id> <date>|--clear", summary: "override an item's event date, or drop the override", run: runSetDate},
 		{name: "tags", summary: "list every tag with its item count", run: runTags},
 		{name: "serve", args: "[--addr host:port]", summary: "run the HTTP server", run: runServe},
 		{name: "help", summary: "show this help", run: runHelp},
@@ -277,7 +289,11 @@ func renderError(e *env, err error) int {
 		ue = &Error{Code: codeInternal, Message: err.Error(), exit: exitError}
 	}
 	if e.json {
-		writeJSON(e.stdout, map[string]any{"error": map[string]string{"code": ue.Code, "message": ue.Message}})
+		body := map[string]any{"code": ue.Code, "message": ue.Message}
+		if ue.Position != nil {
+			body["position"] = *ue.Position
+		}
+		writeJSON(e.stdout, map[string]any{"error": body})
 	} else {
 		fmt.Fprintf(e.stderr, "mydata: %s\n", ue.Message)
 	}
