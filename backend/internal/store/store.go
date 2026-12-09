@@ -322,13 +322,55 @@ var ErrVersionNotFound = errors.New("no such version")
 // and returns the item. If the content is identical to the current
 // version, nothing is stored or logged and added is false. An unknown id
 // returns an error wrapping ErrNotFound.
+//
+// The item keeps its name, content type and event date: a version only
+// changes the content.
 func (s *Store) PutVersion(id string, r io.Reader) (it item.Item, added bool, err error) {
-	return item.Item{}, false, errors.New("store: PutVersion not implemented")
+	if it, err = s.Item(id); err != nil {
+		return item.Item{}, false, err
+	}
+	// Chunking is deterministic, so identical bytes give the identical
+	// chunk list, and storing them again writes nothing (chunks dedup).
+	cr := &countingReader{r: r}
+	ids, err := s.chunks.Put(cr)
+	if err != nil {
+		return item.Item{}, false, err
+	}
+	v := item.Version{Chunks: ids, Size: cr.n}
+	if it.Current().SameContent(v) {
+		return it, false, nil
+	}
+	op, err := item.VersionOp(id, v)
+	if err != nil {
+		return item.Item{}, false, err
+	}
+	if _, err := s.log.Append(op); err != nil {
+		return item.Item{}, false, err
+	}
+	it, err = s.Item(id)
+	return it, err == nil, err
 }
 
 // GetVersion writes version n (1-based) of item id to w. It returns an
 // error wrapping ErrNotFound for an unknown item and ErrVersionNotFound
 // for an unknown version, writing nothing.
 func (s *Store) GetVersion(id string, n int, w io.Writer) error {
-	return errors.New("store: GetVersion not implemented")
+	it, err := s.Item(id)
+	if err != nil {
+		return err
+	}
+	v, err := Version(it, n)
+	if err != nil {
+		return err
+	}
+	return s.chunks.Get(v.Chunks, w)
+}
+
+// Version returns version n (1-based) of it, or an error wrapping
+// ErrVersionNotFound.
+func Version(it item.Item, n int) (item.Version, error) {
+	if n < 1 || n > len(it.Versions) {
+		return item.Version{}, fmt.Errorf("%w: %d of %s (it has %d)", ErrVersionNotFound, n, it.ID, len(it.Versions))
+	}
+	return it.Versions[n-1], nil
 }

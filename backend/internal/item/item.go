@@ -7,7 +7,8 @@
 //   - item.rename: a new display name (last writer, by HLC, wins)
 //   - item.version: a new current version of an existing item
 //
-// Operation bodies are JSON (createBody, renameBody); chunk IDs are hex.
+// Operation bodies are JSON (createBody, renameBody, Version); chunk IDs
+// are hex.
 // Unknown kinds are skipped, so an older binary can rebuild a log written
 // by a newer one.
 package item
@@ -38,6 +39,20 @@ type Version struct {
 	// Created is the wall time of the operation that added the version; it
 	// is not part of operation bodies (Rebuild sets it from the op's HLC).
 	Created time.Time `json:"-"`
+}
+
+// SameContent reports whether v and o hold the same bytes. Chunking is
+// deterministic, so equal content always has equal chunk lists.
+func (v Version) SameContent(o Version) bool {
+	if v.Size != o.Size || len(v.Chunks) != len(o.Chunks) {
+		return false
+	}
+	for i := range v.Chunks {
+		if v.Chunks[i] != o.Chunks[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // Item is the unit of user data.
@@ -164,13 +179,15 @@ func (m *Model) apply(op oplog.Op) error {
 		if err := json.Unmarshal(op.Body, &b); err != nil {
 			return fmt.Errorf("item: decode %s of %s: %w", op.Kind, op.Item, err)
 		}
+		v := b.Version
+		v.Created = op.HLC.Time()
 		m.items[op.Item] = &Item{
 			ID:          op.Item,
 			Name:        b.Name,
 			ContentType: b.ContentType,
 			EventDate:   b.EventDate,
 			Created:     op.HLC.Time(),
-			Versions:    []Version{b.Version},
+			Versions:    []Version{v},
 		}
 	case KindRename:
 		it, ok := m.items[op.Item]
@@ -182,6 +199,17 @@ func (m *Model) apply(op oplog.Op) error {
 			return fmt.Errorf("item: decode %s of %s: %w", op.Kind, op.Item, err)
 		}
 		it.Name = b.Name
+	case KindVersion:
+		it, ok := m.items[op.Item]
+		if !ok {
+			return nil
+		}
+		var v Version
+		if err := json.Unmarshal(op.Body, &v); err != nil {
+			return fmt.Errorf("item: decode %s of %s: %w", op.Kind, op.Item, err)
+		}
+		v.Created = op.HLC.Time()
+		it.Versions = append(it.Versions, v)
 	}
 	return nil
 }
