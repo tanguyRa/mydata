@@ -1,0 +1,85 @@
+name: a typed link filter returns only links of that type
+description: >
+  Ticket M1-10, acceptance criterion 3. The type follows the ID after a
+  slash: `linked:<id>/<type>`, `links-to:<id>/<type>`,
+  `linked-from:<id>/<type>`. Types are free-form; `references` is the
+  default.
+devices: [a]
+fixtures: fixtures
+steps:
+  - args: [init]
+  - args: [--json, put, alpha.md]
+    capture: {a: id}
+  - args: [--json, put, beta.md]
+    capture: {b: id}
+  - args: [--json, put, gamma.txt]
+    capture: {c: id}
+
+  - args: [link, "${a}", "${b}"]
+  - args: [--json, link, "${c}", "${b}", --type, attachment-of]
+    expect:
+      json: {from: "${c}", to: "${b}", type: attachment-of}
+  - name: a free-form type
+    args: [--json, link, "${a}", "${c}", --type, cites]
+    expect:
+      json: {from: "${a}", to: "${c}", type: cites}
+
+  - name: untyped linked:B returns both
+    args: [--json, find, "linked:${b}"]
+    expect:
+      json_len: {.: 2}
+      json_contains: {.: [{id: "${a}"}, {id: "${c}"}]}
+  - name: linked:B/attachment-of returns only C
+    args: [--json, find, "linked:${b}/attachment-of"]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${c}"}]}
+  - name: linked:B/references returns only A
+    args: [--json, find, "linked:${b}/references"]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${a}"}]}
+  - name: links-to:B/attachment-of returns only C
+    args: [--json, find, "links-to:${b}/attachment-of"]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${c}"}]}
+  - name: a type no link has returns nothing
+    args: [--json, find, "linked:${b}/reply-to"]
+    expect:
+      json_len: {.: 0}
+  - name: linked-from:A/cites returns only C
+    args: [--json, find, "linked-from:${a}/cites"]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${c}"}]}
+  - name: linked:C/cites returns A, not B (attachment-of)
+    args: [--json, find, "linked:${c}/cites"]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${a}"}]}
+
+  - name: show lists each link with its type
+    args: [--json, show, "${b}"]
+    expect:
+      json_len: {links.incoming: 2}
+      json_contains:
+        links.incoming:
+          - {id: "${a}", name: alpha.md, type: references}
+          - {id: "${c}", name: gamma.txt, type: attachment-of}
+
+  - name: two types between the same items are two links
+    args: [link, "${a}", "${b}", --type, reply-to]
+  - args: [--json, show, "${a}"]
+    expect:
+      json_len: {links.outgoing: 3}
+      json_contains:
+        links.outgoing:
+          - {id: "${b}", type: references}
+          - {id: "${b}", type: reply-to}
+          - {id: "${c}", type: cites}
+  - name: linking the same items with the same type again is a no-op
+    args: [link, "${a}", "${b}"]
+  - args: [--json, show, "${a}"]
+    expect:
+      json_len: {links.outgoing: 3}

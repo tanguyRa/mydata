@@ -474,7 +474,8 @@ func (s *Store) Tags() ([]index.TagCount, error) {
 // that derives differently then rebuilds an index another one wrote at the
 // same log position (an older binary skips op kinds it does not know).
 // d2: item.version (the index keeps the current version's size).
-const indexDerivation = "d2"
+// d3: item.link / item.unlink (the links table).
+const indexDerivation = "d3"
 
 // withIndex opens the index, brings it up to date with the operation log
 // and calls f with it and the item model it reflects.

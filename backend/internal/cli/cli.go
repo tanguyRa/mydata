@@ -42,6 +42,7 @@ const (
 	codeInvalidTag         = "invalid_tag"
 	codeSystemTag          = "system_tag"
 	codeInvalidTerm        = "invalid_term"
+	codeInvalidLinkType    = "invalid_link_type"
 )
 
 // Error is a failure reported to the user, with a stable machine-readable
@@ -89,7 +90,9 @@ func commands() []command {
 		{name: "diff", args: "<id> [<v1> [<v2>]]", summary: "line diff of two versions (default: previous vs current)", run: runDiff},
 		{name: "tag", args: "<id> <tag>...", summary: "add tags to an item (work/clientA, client:acme)", run: runTag},
 		{name: "untag", args: "<id> <tag>...", summary: "remove tags from an item", run: runUntag},
-		{name: "find", args: "<term>...", summary: "list items matching every term (tag:work, client:acme, ext:pdf)", run: runFind},
+		{name: "link", args: "<from> <to> [--type <type>]", summary: "link an item to another (type default: references)", run: runLink},
+		{name: "unlink", args: "<from> <to> [--type <type>]", summary: "remove a link between two items", run: runUnlink},
+		{name: "find", args: "<term>...", summary: "list items matching every term (tag:work, client:acme, linked:<id>)", run: runFind},
 		{name: "tags", summary: "list every tag with its item count", run: runTags},
 		{name: "serve", args: "[--addr host:port]", summary: "run the HTTP server", run: runServe},
 		{name: "help", summary: "show this help", run: runHelp},
