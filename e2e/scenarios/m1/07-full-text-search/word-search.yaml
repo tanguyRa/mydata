@@ -1,0 +1,48 @@
+name: a bare word finds the txt items containing it, with a snippet
+description: >
+  Ticket M1-07, acceptance criterion 1 (user story 15). Put two txt files;
+  `find invoice` returns only the one containing "invoice", and `--json`
+  includes a snippet around the match.
+devices: [a]
+fixtures: fixtures
+steps:
+  - args: [init]
+  - args: [--json, put, invoice.txt]
+    capture: {inv: id}
+  - args: [--json, put, letter.txt]
+    capture: {letter: id}
+
+  - name: find invoice returns only the item containing the word
+    args: [--json, find, invoice]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${inv}", name: invoice.txt}]}
+      json_regex:
+        0.snippet: '(?i)invoice'
+  - name: the snippet is short text from the item
+    args: [--json, find, invoice]
+    expect:
+      json_regex:
+        0.snippet: '(?i)attached.*invoice|invoice.*march'
+  - name: matching ignores case
+    args: [--json, find, INVOICE]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${inv}"}]}
+  - name: another word finds the other item
+    args: [--json, find, dinner]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${letter}"}]}
+  - name: two words must both be in the text
+    args: [--json, find, invoice, dinner]
+    expect:
+      json_len: {.: 0}
+  - name: a word in no item finds nothing
+    args: [--json, find, zeppelin]
+    expect:
+      json_len: {.: 0}
+  - name: human output lists the item
+    args: [find, invoice]
+    expect:
+      stdout_contains: ["${inv}", invoice.txt]

@@ -1,0 +1,29 @@
+name: text items over the size cap are not text-indexed
+description: >
+  Ticket M1-07 (what to build: large items are not text-indexed). The cap is
+  documented in package extract and is well under 8 MiB; an item over it is
+  still found by its metadata.
+devices: [a]
+fixtures: fixtures
+generate:
+  - {path: big.txt, size: 8MiB, pattern: text}
+steps:
+  - args: [init]
+  - args: [--json, put, big.txt]
+    capture: {big: id}
+  - args: [--json, put, letter.txt]
+    capture: {letter: id}
+  - name: the big text item's words are not searchable
+    args: [--json, find, fox]
+    expect:
+      json_len: {.: 0}
+  - name: a small text item is
+    args: [--json, find, dinner]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${letter}"}]}
+  - name: the big item is still indexed by metadata
+    args: [--json, find, ext:txt]
+    expect:
+      json_len: {.: 2}
+      json_contains: {.: [{id: "${big}"}, {id: "${letter}"}]}

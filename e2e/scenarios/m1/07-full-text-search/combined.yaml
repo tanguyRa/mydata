@@ -1,0 +1,48 @@
+name: full-text terms combine with tag terms and negation
+description: >
+  Ticket M1-07, acceptance criterion 3. `find invoice tag:work -tag:paid`
+  returns the work invoices that are not paid.
+devices: [a]
+fixtures: fixtures
+steps:
+  - args: [init]
+  - args: [--json, put, acme.txt]
+    capture: {acme: id}
+  - args: [--json, put, paid.txt]
+    capture: {paid: id}
+  - args: [--json, put, plumber.txt]
+    capture: {plumber: id}
+  - args: [--json, put, notes.txt]
+    capture: {notes: id}
+  - args: [tag, "${acme}", work/clientA]
+  - args: [tag, "${paid}", work, paid]
+  - args: [tag, "${plumber}", home]
+  - args: [tag, "${notes}", work]
+
+  - name: the word alone matches every invoice
+    args: [--json, find, invoice]
+    expect:
+      json_len: {.: 3}
+      json_contains: {.: [{id: "${acme}"}, {id: "${paid}"}, {id: "${plumber}"}]}
+  - name: with a tag term, only the work invoices
+    args: [--json, find, invoice, tag:work]
+    expect:
+      json_len: {.: 2}
+      json_contains: {.: [{id: "${acme}"}, {id: "${paid}"}]}
+  - name: invoice tag:work -tag:paid leaves the unpaid work invoice
+    args: [--json, find, invoice, tag:work, -tag:paid]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${acme}", tags: [work/clientA]}]}
+      json_regex:
+        0.snippet: '(?i)invoice'
+  - name: the terms in another order give the same result
+    args: [--json, find, tag:work, invoice, -tag:paid]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${acme}"}]}
+  - name: a system tag term combines too
+    args: [--json, find, ext:txt, plumber]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${plumber}"}]}

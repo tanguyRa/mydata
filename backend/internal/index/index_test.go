@@ -105,7 +105,8 @@ func TestFindTreatsTagsLiterally(t *testing.T) {
 
 func TestFindRejectsInvalidTerms(t *testing.T) {
 	ix := open(t, it("A", []string{"work"}, md))
-	for _, term := range []string{"work", "tag:", ":x", "client:", ""} {
+	// A bare word is a full-text term since M1-07, not an invalid tag term.
+	for _, term := range []string{"tag:", ":x", "client:", ""} {
 		if ids, err := ix.Find([]string{term}); !errors.Is(err, index.ErrInvalidTerm) {
 			t.Errorf("Find(%q) = %q, %v; want ErrInvalidTerm", term, ids, err)
 		}

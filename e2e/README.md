@@ -88,7 +88,16 @@ steps:
       item_id: id
   - device: a
     args: [show, "${item_id}"]
+  - device: a
+    remove: ["${home.a}/index"]   # file step: delete files/dirs, run no command
 ```
+
+### File steps
+
+A step with `remove` runs no command: it deletes each listed file or
+directory (recursively), with the same path rules as `files`. A path that
+does not exist fails the step, so a typo cannot pass silently. A remove step
+takes no `args`, `stdin`, `env`, `expect` or `capture`.
 
 ### Arrays
 

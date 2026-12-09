@@ -11,9 +11,12 @@
 //
 // Callers only ever go through this package. Items are not stored: every
 // read rebuilds the item model from the operation log (package item). The
-// index records the log position it was built from and is rebuilt from the
-// item model when a query finds it behind the log (or missing), so writes
-// never touch it.
+// index records the log position it was built from and is brought up to
+// date from the item model when a query finds it behind the log (or
+// missing), so writes never touch it. The update is incremental: only items
+// whose indexed state changed are rewritten, and text is read from the
+// chunk store and extracted (package extract) only for items whose current
+// content changed. Reindex rebuilds it from scratch.
 package store
 
 import (
@@ -27,6 +30,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/tanguy/mydata/backend/internal/chunk"
@@ -462,7 +466,11 @@ func (s *Store) Tags() ([]index.TagCount, error) {
 // d2: item.version (the index keeps the current version's size).
 // d3: item.link / item.unlink (the links table).
 // d4: item.set_date (the event date override and its source).
-const indexDerivation = "d4"
+// d5: the items' text (package extract), searched by full-text terms.
+const indexDerivation = "d5"
+
+// indexDir is the index's directory in the data dir.
+const indexDir = "index"
 
 // withIndex opens the index, brings it up to date with the operation log
 // and calls f with it and the item model it reflects.
@@ -475,7 +483,7 @@ func (s *Store) withIndex(f func(*index.Index, *item.Model) error) (err error) {
 	if err != nil {
 		return err
 	}
-	ix, err := index.Open(filepath.Join(s.dir, "index"))
+	ix, err := index.Open(filepath.Join(s.dir, indexDir))
 	if err != nil {
 		return err
 	}
@@ -496,7 +504,15 @@ func (s *Store) withIndex(f func(*index.Index, *item.Model) error) (err error) {
 		return err
 	}
 	if have != pos {
-		if err := ix.ReplaceAt(m.Items(), pos); err != nil {
+		// Another derivation may have indexed different rows or text for
+		// the same item state: start over. Otherwise only the items that
+		// changed since are re-derived (index.Sync).
+		if derivation, _, _ := strings.Cut(have, " "); derivation != indexDerivation {
+			if err := ix.ReplaceDocs(nil, ""); err != nil {
+				return err
+			}
+		}
+		if err := ix.Sync(m.Items(), pos, texts{s}); err != nil {
 			return err
 		}
 	}

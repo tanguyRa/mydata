@@ -1,0 +1,41 @@
+name: a quoted phrase matches the words together, unlike the words apart
+description: >
+  Ticket M1-07, acceptance criterion 2. `find '"quarterly report"'` (double
+  quotes in the filter) only matches the words adjacent and in order;
+  `find quarterly report` matches them anywhere. find joins its arguments
+  with spaces into one filter (filter language, M1-05), so a single argument
+  holding a space is still two words: the phrase needs the double quotes.
+devices: [a]
+fixtures: fixtures
+steps:
+  - args: [init]
+  - args: [--json, put, quarterly.txt]
+    capture: {together: id}
+  - args: [--json, put, apart.txt]
+    capture: {apart: id}
+
+  - name: the words apart match both items
+    args: [--json, find, quarterly, report]
+    expect:
+      json_len: {.: 2}
+      json_contains: {.: [{id: "${together}"}, {id: "${apart}"}]}
+  - name: the phrase matches only the item with the words together
+    args: [--json, find, '"quarterly report"']
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${together}"}]}
+      json_regex:
+        0.snippet: '(?i)quarterly.{0,16}report'
+  - name: one argument holding a space is two words, not a phrase
+    args: [--json, find, quarterly report]
+    expect:
+      json_len: {.: 2}
+  - name: the phrase combines with other terms
+    args: [--json, find, '"quarterly report"', ext:txt]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${together}"}]}
+  - name: the words of a phrase must be in order
+    args: [--json, find, '"report quarterly"']
+    expect:
+      json_len: {.: 0}
