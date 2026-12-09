@@ -39,10 +39,14 @@ func (s *Store) appendItemOp(id string, newOp func() (oplog.Op, error)) (item.It
 
 // Query returns the items matching filter, in the filter language (package
 // query), sorted by ID. A filter that does not parse is a *query.Error; a
-// term the index cannot run is an error wrapping index.ErrInvalidTerm.
+// term the index cannot run is an error wrapping index.ErrInvalidTerm; a
+// `@name` naming no saved filter wraps ErrFilterNotFound.
 func (s *Store) Query(filter string) ([]item.Item, error) {
 	e, err := query.Parse(filter)
 	if err != nil {
+		return nil, err
+	}
+	if e, err = s.resolveSaved(e); err != nil {
 		return nil, err
 	}
 	var items []item.Item

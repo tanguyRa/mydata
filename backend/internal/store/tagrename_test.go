@@ -312,3 +312,27 @@ func TestRenameTagRewritesSavedFilters(t *testing.T) {
 		}
 	}
 }
+
+func TestRenameTagRewritesKeyValueTermsInSavedFilters(t *testing.T) {
+	_, s := newStore(t)
+	a := put(t, s, "a.txt", "a\n").ID
+	mustTag(t, s, a, "client:acme")
+	mustSave(t, s, "acme", "client:acme or (tag:client:acme/old date:2026)")
+	r, err := s.RenameTag("client:acme", "client:globex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(r.Filters, []string{"acme"}) {
+		t.Errorf("Filters = %q, want [acme]", r.Filters)
+	}
+	fs, err := s.Filters()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "client:globex or (tag:client:globex/old date:2026)"; len(fs) != 1 || fs[0].Filter != want {
+		t.Errorf("Filters = %+v, want acme = %q", fs, want)
+	}
+	if got := findIDs(t, s, "@acme"); !slices.Equal(got, []string{a}) {
+		t.Errorf("@acme = %q, want [%s]", got, a)
+	}
+}

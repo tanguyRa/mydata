@@ -45,6 +45,8 @@ const (
 	codeBadFilter          = "bad_filter"
 	codeInvalidDate        = "invalid_date"
 	codeInvalidLinkType    = "invalid_link_type"
+	codeInvalidFilterName  = "invalid_filter_name"
+	codeFilterCycle        = "filter_cycle"
 )
 
 // Error is a failure reported to the user, with a stable machine-readable
@@ -100,6 +102,8 @@ func commands() []command {
 		{name: "find", args: "<filter>...", summary: "list items matching a filter (tag:x type:pdf -tag:paid date:>2024-03)", run: runFind},
 		{name: "set-date", args: "<id> <date>|--clear", summary: "override an item's event date, or drop the override", run: runSetDate},
 		{name: "tags", summary: "list every tag with its item count", run: runTags},
+		{name: "tag-rename", args: "<old> <new>", summary: "rename a tag and the tags below it on every item (merges into an existing tag)", run: runTagRename},
+		{name: "filter", args: "save <name> <filter>... | list | rm <name>", summary: "manage saved filters (run one with find @<name>)", run: runFilter},
 		{name: "serve", args: "[--addr host:port]", summary: "run the HTTP server", run: runServe},
 		{name: "help", summary: "show this help", run: runHelp},
 	}
