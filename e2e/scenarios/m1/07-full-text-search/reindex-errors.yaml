@@ -19,8 +19,8 @@ steps:
     args: [--json, reindex]
     expect:
       json: {items: 0, text_indexed: 0}
-  - name: an empty tag term is still invalid
-    args: [--json, find, "tag:"]
+  - name: an invalid tag term is still invalid
+    args: [--json, find, "tag:/"]
     expect:
       exit: nonzero
       json: {error.code: invalid_term}

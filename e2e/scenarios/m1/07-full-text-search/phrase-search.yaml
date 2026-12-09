@@ -1,9 +1,10 @@
 name: a quoted phrase matches the words together, unlike the words apart
 description: >
-  Ticket M1-07, acceptance criterion 2. `find "quarterly report"` (the shell
-  passes one argument holding a space) only matches the words adjacent and in
-  order; `find quarterly report` (two arguments) matches them anywhere. Double
-  quotes inside the argument mean the same phrase.
+  Ticket M1-07, acceptance criterion 2. `find '"quarterly report"'` (double
+  quotes in the filter) only matches the words adjacent and in order;
+  `find quarterly report` matches them anywhere. find joins its arguments
+  with spaces into one filter (filter language, M1-05), so a single argument
+  holding a space is still two words: the phrase needs the double quotes.
 devices: [a]
 fixtures: fixtures
 steps:
@@ -19,14 +20,18 @@ steps:
       json_len: {.: 2}
       json_contains: {.: [{id: "${together}"}, {id: "${apart}"}]}
   - name: the phrase matches only the item with the words together
-    args: [--json, find, quarterly report]
+    args: [--json, find, '"quarterly report"']
     expect:
       json_len: {.: 1}
       json_contains: {.: [{id: "${together}"}]}
       json_regex:
         0.snippet: '(?i)quarterly.{0,16}report'
-  - name: a phrase written with double quotes is the same phrase
-    args: [--json, find, '"quarterly report"']
+  - name: one argument holding a space is two words, not a phrase
+    args: [--json, find, quarterly report]
+    expect:
+      json_len: {.: 2}
+  - name: the phrase combines with other terms
+    args: [--json, find, '"quarterly report"', ext:txt]
     expect:
       json_len: {.: 1}
       json_contains: {.: [{id: "${together}"}]}

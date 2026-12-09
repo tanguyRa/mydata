@@ -26,7 +26,7 @@ steps:
       json_len: {.: 1}
       json_contains: {.: [{id: "${acme}"}]}
     capture: {snippet: 0.snippet}
-  - args: [--json, find, quarterly report]
+  - args: [--json, find, '"quarterly report"']
     expect:
       json_len: {.: 1}
       json_contains: {.: [{id: "${quarterly}"}]}
@@ -49,7 +49,7 @@ steps:
     expect:
       json_len: {.: 1}
       json: {0.id: "${acme}", 0.snippet: "${snippet}"}
-  - args: [--json, find, quarterly report]
+  - args: [--json, find, '"quarterly report"']
     expect:
       json_len: {.: 1}
       json: {0.id: "${quarterly}", 0.snippet: "${qsnippet}"}

@@ -13,9 +13,10 @@ import (
 	"github.com/tanguy/mydata/backend/internal/store"
 )
 
+// searchHits runs the terms joined with spaces as one filter (as find does).
 func searchHits(t *testing.T, s *store.Store, terms ...string) []store.Hit {
 	t.Helper()
-	hits, err := s.Search(terms)
+	hits, err := s.Search(strings.Join(terms, " "))
 	if err != nil {
 		t.Fatalf("Search(%q): %v", terms, err)
 	}
@@ -126,7 +127,7 @@ func fixtureStore(t *testing.T) (string, *store.Store) {
 	return dir, s
 }
 
-var queries = [][]string{{"invoice"}, {"quarterly report"}, {"invoice", "tag:work"}, {"tag:paid"}, {"ext:bin"}}
+var queries = [][]string{{"invoice"}, {`"quarterly report"`}, {"invoice", "tag:work"}, {"tag:paid"}, {"ext:bin"}}
 
 func allResults(t *testing.T, s *store.Store) [][]store.Hit {
 	t.Helper()

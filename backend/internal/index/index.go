@@ -14,9 +14,13 @@
 //   - linked:<id>[/<type>]      either direction
 //     The optional /<type> keeps only links of that type
 //     (`linked:01J.../attachment-of`); IDs hold no `/`.
+//   - a bare word or a "quoted phrase" (query.Text) matches the item's
+//     text (Doc.Text), case-insensitively and ignoring diacritics; a
+//     phrase matches its words adjacent and in order. The value is always
+//     taken literally: full-text engine syntax in it (NEAR, *, ^, quotes)
+//     is not interpreted.
 //
-// Keys with their own meaning are dispatched through termConditions;
-// full-text terms are not run yet (ErrInvalidTerm).
+// Keys with their own meaning are dispatched through termConditions.
 //
 // Tag terms are normalised like tags (package tag) and matched literally
 // and case-sensitively; link terms match the ID and type exactly.
@@ -26,13 +30,17 @@
 // another version is dropped and recreated empty, to be refilled):
 //
 //	meta(key, value)             schema version, log position of the content
-//	items(rowid, id, name, content_type, size, event_date, created)
-//	                             indexed on event_date for date: ranges
+//	items(rowid, id, name, content_type, size, event_date, created, text)
+//	                             indexed on event_date for date: ranges;
+//	                             text is NULL for an item without text
+//	item_text                    FTS5 over items.text: external content,
+//	                             keyed by items.rowid, unicode61 tokenizer
+//	                             (case folding, diacritics removed)
 //	item_tags(tag, item, system) one row per tag an item carries
 //	links(src, dst, type)        one row per link, by item ID
 //
-// items keeps an integer rowid so a full-text table can later use it as an
-// external-content key; dates are Unix seconds (rounded down; nanoseconds
+// items keeps an integer rowid so the full-text table uses it as its
+// external-content key (the text is stored once, in items); dates are Unix seconds (rounded down; nanoseconds
 // would only hold years 1678 to 2262) so filters can compare
 // ranges; item_tags is keyed by (tag, item) so a hierarchical term is one
 // range scan (`tag = p OR p/ <= tag < p0`, `0` being the byte after `/`).
@@ -57,7 +65,8 @@ import (
 // rebuilt rather than migrated.
 // 2: the links table.
 // 3: the items_event_date index (date: terms); dates in Unix seconds.
-const schemaVersion = "3"
+// 4: items.text and the item_text full-text table.
+const schemaVersion = "4"
 
 const fileName = "index.db"
 
@@ -88,7 +97,14 @@ CREATE TABLE items (
 	content_type TEXT NOT NULL,
 	size         INTEGER NOT NULL,
 	event_date   INTEGER NOT NULL,
-	created      INTEGER NOT NULL
+	created      INTEGER NOT NULL,
+	text         TEXT
+);
+CREATE VIRTUAL TABLE item_text USING fts5(
+	text,
+	content = 'items',
+	content_rowid = 'rowid',
+	tokenize = 'unicode61 remove_diacritics 2'
 );
 CREATE TABLE item_tags (
 	tag    TEXT NOT NULL,
@@ -197,23 +213,41 @@ func (ix *Index) meta(key string) (string, error) {
 // Close releases the index.
 func (ix *Index) Close() error { return ix.db.Close() }
 
-// Replace makes the index hold exactly items, dropping anything else.
+// Replace makes the index hold exactly items, without text, dropping
+// anything else.
 func (ix *Index) Replace(items []item.Item) error { return ix.ReplaceAt(items, "") }
 
 // ReplaceAt is Replace, also recording, in the same transaction, the
 // position of the operation log the items were rebuilt from (see Position).
 func (ix *Index) ReplaceAt(items []item.Item, position string) error {
+	docs := make([]Doc, len(items))
+	for i, it := range items {
+		docs[i] = Doc{Item: it}
+	}
+	return ix.ReplaceDocs(docs, position)
+}
+
+// Doc is an item with its searchable text (package extract); Text is empty
+// for an item with no text.
+type Doc struct {
+	Item item.Item
+	Text string
+}
+
+// ReplaceDocs is ReplaceAt for items with their text: afterwards the index
+// holds exactly docs, their text searchable by full-text terms.
+func (ix *Index) ReplaceDocs(docs []Doc, position string) error {
 	tx, err := ix.db.Begin()
 	if err != nil {
 		return fmt.Errorf("index: replace: %w", err)
 	}
 	defer tx.Rollback()
-	for _, q := range []string{`DELETE FROM links`, `DELETE FROM item_tags`, `DELETE FROM items`} {
+	for _, q := range []string{`INSERT INTO item_text(item_text) VALUES ('delete-all')`, `DELETE FROM links`, `DELETE FROM item_tags`, `DELETE FROM items`} {
 		if _, err := tx.Exec(q); err != nil {
 			return fmt.Errorf("index: replace: %w", err)
 		}
 	}
-	insItem, err := tx.Prepare(`INSERT INTO items(id, name, content_type, size, event_date, created) VALUES (?, ?, ?, ?, ?, ?)`)
+	insItem, err := tx.Prepare(`INSERT INTO items(id, name, content_type, size, event_date, created, text) VALUES (?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return fmt.Errorf("index: replace: %w", err)
 	}
@@ -228,14 +262,29 @@ func (ix *Index) ReplaceAt(items []item.Item, position string) error {
 		return fmt.Errorf("index: replace: %w", err)
 	}
 	defer insLink.Close()
-	for _, it := range items {
-		res, err := insItem.Exec(it.ID, it.Name, it.ContentType, it.Current().Size, unixSeconds(it.EventDate), unixSeconds(it.Created))
+	insText, err := tx.Prepare(`INSERT INTO item_text(rowid, text) VALUES (?, ?)`)
+	if err != nil {
+		return fmt.Errorf("index: replace: %w", err)
+	}
+	defer insText.Close()
+	for _, d := range docs {
+		it := d.Item
+		var text any // NULL: no text
+		if d.Text != "" {
+			text = d.Text
+		}
+		res, err := insItem.Exec(it.ID, it.Name, it.ContentType, it.Current().Size, unixSeconds(it.EventDate), unixSeconds(it.Created), text)
 		if err != nil {
 			return fmt.Errorf("index: replace %s: %w", it.ID, err)
 		}
 		rowid, err := res.LastInsertId()
 		if err != nil {
 			return fmt.Errorf("index: replace %s: %w", it.ID, err)
+		}
+		if text != nil {
+			if _, err := insText.Exec(rowid, d.Text); err != nil {
+				return fmt.Errorf("index: replace %s: %w", it.ID, err)
+			}
 		}
 		for _, list := range []struct {
 			tags   []string
@@ -269,7 +318,7 @@ func (ix *Index) Position() (string, error) { return ix.meta("position") }
 
 // Find returns the IDs of the items matching every term, sorted: each
 // term is one `key:value` term of the filter language (Query); a term
-// without a key is an error wrapping ErrInvalidTerm.
+// without a key is a full-text word or phrase (query.Text).
 func (ix *Index) Find(terms []string) ([]string, error) {
 	and := make(query.And, 0, len(terms))
 	for _, term := range terms {
@@ -303,46 +352,4 @@ func (ix *Index) Tags() ([]TagCount, error) {
 		return nil, fmt.Errorf("index: tags: %w", err)
 	}
 	return out, nil
-}
-
-// Doc is an item with its searchable text (package extract); Text is empty
-// for an item with no text.
-type Doc struct {
-	Item item.Item
-	Text string
-}
-
-// Hit is one item found by Search, with a short snippet of its text around
-// the match of the full-text terms; Snippet is empty when the query has no
-// full-text term.
-type Hit struct {
-	ID      string
-	Snippet string
-}
-
-// ReplaceDocs is ReplaceAt for items with their text: afterwards the index
-// holds exactly docs, their text searchable by full-text terms.
-func (ix *Index) ReplaceDocs(docs []Doc, position string) error {
-	// RED stub: the text is dropped.
-	items := make([]item.Item, 0, len(docs))
-	for _, d := range docs {
-		items = append(items, d.Item)
-	}
-	return ix.ReplaceAt(items, position)
-}
-
-// Search returns the items matching every term, sorted by ID, each with a
-// snippet. Besides the tag terms of Find, a bare word is a full-text term
-// and a term holding a space, or wrapped in double quotes, is a phrase.
-func (ix *Index) Search(terms []string) ([]Hit, error) {
-	// RED stub: tag terms only, no snippet.
-	ids, err := ix.Find(terms)
-	if err != nil {
-		return nil, err
-	}
-	hits := make([]Hit, 0, len(ids))
-	for _, id := range ids {
-		hits = append(hits, Hit{ID: id})
-	}
-	return hits, nil
 }

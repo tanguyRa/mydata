@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/tanguy/mydata/backend/internal/index"
+	"github.com/tanguy/mydata/backend/internal/query"
 )
 
 var txt = []string{"ext:txt", "source:cli", "type:text"}
@@ -29,11 +30,17 @@ func openDocs(t *testing.T, docs ...index.Doc) *index.Index {
 	return ix
 }
 
+// search runs the terms joined with spaces as one filter (as find does).
 func search(t *testing.T, ix *index.Index, terms ...string) []index.Hit {
 	t.Helper()
-	hits, err := ix.Search(terms)
+	filter := strings.Join(terms, " ")
+	e, err := query.Parse(filter)
 	if err != nil {
-		t.Fatalf("Search(%q): %v", terms, err)
+		t.Fatalf("Parse(%q): %v", filter, err)
+	}
+	hits, err := ix.Search(e)
+	if err != nil {
+		t.Fatalf("Search(%q): %v", filter, err)
 	}
 	return hits
 }
@@ -94,7 +101,9 @@ func TestAPhraseMatchesTheWordsTogetherInOrder(t *testing.T) {
 		doc("A", "The quarterly report is due on Friday."),
 		doc("B", "This report covers the quarterly planning meeting."),
 	)
-	for _, term := range []string{"quarterly report", `"quarterly report"`, "Quarterly  Report"} {
+	// A phrase is double-quoted: find joins its arguments into one filter,
+	// so a single argument holding a space is two words (filter language).
+	for _, term := range []string{`"quarterly report"`, `"Quarterly  Report"`, `"quarterly, report"`} {
 		hits := search(t, ix, term)
 		if got := hitIDs(hits); !sameIDs(got, []string{"A"}) {
 			t.Errorf("Search(%q) = %q, want [A]", term, got)
@@ -162,9 +171,11 @@ func TestQuerySyntaxInWordsIsLiteral(t *testing.T) {
 	// query: they either match literally or fail as an invalid term, never
 	// as a database error.
 	ix := openDocs(t, doc("A", "I don't know NEAR the c++ code* here"))
-	for _, term := range []string{"don't", "NEAR", "c++", "code*", "^here", `"unbalanced`, "x:y:z", "AND", "NOT"} {
-		if _, err := ix.Search([]string{term}); err != nil && !errors.Is(err, index.ErrInvalidTerm) {
-			t.Errorf("Search(%q) err = %v, want results or ErrInvalidTerm", term, err)
+	for _, term := range []string{"don't", "NEAR", "c++", "code*", "^here", `"unbalanced`, "x:y:z", "AND", "NOT", "++", "", `"`, "a OR b", "here NEAR/2 code", "text:here", "-x"} {
+		for _, phrase := range []bool{false, true} {
+			if _, err := ix.Search(query.Text{Value: term, Phrase: phrase}); err != nil && !errors.Is(err, index.ErrInvalidTerm) {
+				t.Errorf("Search(%q) err = %v, want results or ErrInvalidTerm", term, err)
+			}
 		}
 	}
 	if got := hitIDs(search(t, ix, "don't")); !sameIDs(got, []string{"A"}) {
