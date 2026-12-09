@@ -1,0 +1,50 @@
+name: tag, untag, find and tags errors
+description: >
+  Ticket M1-04. Unknown IDs are not_found; missing arguments are usage
+  errors (exit 2); every command needs an initialised store.
+devices: [a]
+fixtures: fixtures
+steps:
+  - name: find needs a store
+    args: [--json, find, tag:work]
+    expect:
+      exit: nonzero
+      json: {error.code: not_initialised}
+  - args: [--json, tags]
+    expect:
+      exit: nonzero
+      json: {error.code: not_initialised}
+
+  - args: [init]
+  - args: [--json, put, a.md]
+    capture: {a: id}
+
+  - name: tag an unknown ID
+    args: [--json, tag, 01HZZZZZZZZZZZZZZZZZZZZZZZ, work]
+    expect:
+      exit: nonzero
+      json: {error.code: not_found}
+  - name: untag an unknown ID
+    args: [--json, untag, 01HZZZZZZZZZZZZZZZZZZZZZZZ, work]
+    expect:
+      exit: nonzero
+      json: {error.code: not_found}
+  - name: tag without a tag
+    args: [--json, tag, "${a}"]
+    expect:
+      exit: 2
+      json: {error.code: usage}
+  - name: untag without a tag
+    args: [--json, untag, "${a}"]
+    expect:
+      exit: 2
+      json: {error.code: usage}
+  - name: find without a term
+    args: [--json, find]
+    expect:
+      exit: 2
+      json: {error.code: usage}
+  - name: removing a tag the item does not have is a no-op
+    args: [--json, untag, "${a}", nothere]
+    expect:
+      json: {id: "${a}", tags: []}

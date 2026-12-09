@@ -1,0 +1,58 @@
+name: untag removes a user tag; untagging a system tag fails
+description: >
+  Ticket M1-04, acceptance criterion 6 (user story 8). Tags are an
+  add/remove set: untag removes the tag, tagging again adds it back.
+  System tags cannot be removed: untag exits non-zero with error code
+  `system_tag` and changes nothing.
+devices: [a]
+fixtures: fixtures
+steps:
+  - args: [init]
+  - args: [--json, put, a.md]
+    capture: {a: id}
+  - args: [tag, "${a}", work, home, client:acme]
+  - args: [--json, show, "${a}"]
+    expect:
+      json_len: {tags: 3}
+
+  - name: untag --json reports the remaining tags
+    args: [--json, untag, "${a}", work, client:acme]
+    expect:
+      json: {id: "${a}", tags: [home]}
+  - args: [--json, show, "${a}"]
+    expect:
+      json: {tags: [home]}
+  - args: [--json, find, tag:work]
+    expect:
+      json_len: {.: 0}
+  - args: [--json, find, client:acme]
+    expect:
+      json_len: {.: 0}
+
+  - name: untagging a system tag exits non-zero
+    args: [--json, untag, "${a}", type:markdown]
+    expect:
+      exit: nonzero
+      json: {error.code: system_tag}
+  - args: [untag, "${a}", source:cli]
+    expect:
+      exit: nonzero
+      stderr_contains: [source:cli]
+  - name: a failed untag changes nothing, even its user tags
+    args: [--json, untag, "${a}", home, ext:md]
+    expect:
+      exit: nonzero
+      json: {error.code: system_tag}
+  - args: [--json, show, "${a}"]
+    expect:
+      json: {tags: [home]}
+      json_contains: {system_tags: ["type:markdown", "ext:md", "source:cli"]}
+  - args: [--json, find, type:markdown]
+    expect:
+      json_len: {.: 1}
+
+  - name: tagging again adds the tag back
+    args: [tag, "${a}", work]
+  - args: [--json, find, tag:work]
+    expect:
+      json_len: {.: 1}

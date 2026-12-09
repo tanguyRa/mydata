@@ -1,0 +1,30 @@
+name: a client:acme tag is found by client:acme, not by client:other
+description: >
+  Ticket M1-04, acceptance criterion 3 (user story 10). A `key:value` tag is
+  found by the term `key:value`, which matches the whole value.
+devices: [a]
+fixtures: fixtures
+steps:
+  - args: [init]
+  - args: [--json, put, a.md]
+    capture: {a: id}
+  - args: [--json, put, notes.txt]
+    capture: {notes: id}
+  - args: [--json, tag, "${a}", client:acme]
+    expect:
+      json: {tags: ["client:acme"]}
+  - args: [tag, "${notes}", client:acmecorp]
+
+  - name: find client:acme returns the item
+    args: [--json, find, client:acme]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${a}", tags: ["client:acme"]}]}
+  - name: find client:other returns nothing
+    args: [--json, find, client:other]
+    expect:
+      json_len: {.: 0}
+  - name: find client:acm does not match a prefix of the value
+    args: [--json, find, client:acm]
+    expect:
+      json_len: {.: 0}

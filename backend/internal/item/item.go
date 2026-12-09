@@ -5,6 +5,7 @@
 // Operation kinds defined here (the log's Op.Kind):
 //   - item.create: a new item with its first version
 //   - item.rename: a new display name (last writer, by HLC, wins)
+//   - item.tag / item.untag: add or remove user tags (an add/remove set)
 //
 // Operation bodies are JSON (createBody, renameBody); chunk IDs are hex.
 // Unknown kinds are skipped, so an older binary can rebuild a log written
@@ -26,6 +27,8 @@ import (
 const (
 	KindCreate = "item.create"
 	KindRename = "item.rename"
+	KindTag    = "item.tag"
+	KindUntag  = "item.untag"
 )
 
 // Version is one immutable state of an item's content.
@@ -44,6 +47,10 @@ type Item struct {
 	// Created is the wall time of the item's create operation.
 	Created  time.Time
 	Versions []Version // oldest first; never empty
+	// Tags are the user tags, sorted.
+	Tags []string
+	// SystemTags are the system tags derived on put, sorted.
+	SystemTags []string
 }
 
 // Current is the item's latest version.
@@ -92,6 +99,8 @@ type Create struct {
 	ContentType string
 	EventDate   time.Time
 	Version     Version
+	// SystemTags are the system tags derived on put (package tag).
+	SystemTags []string
 }
 
 type createBody struct {
@@ -121,6 +130,19 @@ func CreateOp(id string, c Create) (oplog.Op, error) {
 // RenameOp returns the operation renaming item id.
 func RenameOp(id, name string) (oplog.Op, error) {
 	return newOp(KindRename, id, renameBody{Name: name})
+}
+
+// TagOp returns the operation adding user tags (already normalised) to
+// item id.
+// TODO(M1-04): stub written in the RED phase.
+func TagOp(id string, tags []string) (oplog.Op, error) {
+	return oplog.Op{}, nil
+}
+
+// UntagOp returns the operation removing user tags from item id.
+// TODO(M1-04): stub written in the RED phase.
+func UntagOp(id string, tags []string) (oplog.Op, error) {
+	return oplog.Op{}, nil
 }
 
 // Model is the set of items derived from an operation log.
@@ -183,6 +205,12 @@ func (m *Model) Item(id string) (Item, bool) {
 	c := *it
 	c.Versions = append([]Version(nil), it.Versions...)
 	return c, true
+}
+
+// Items returns every item, sorted by ID.
+// TODO(M1-04): stub written in the RED phase.
+func (m *Model) Items() []Item {
+	return nil
 }
 
 // Len is the number of items.

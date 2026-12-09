@@ -9,6 +9,7 @@ case "$1" in
   write) printf '%s' "$3" > "$2" ;;
   copy) cat "$2" > "$3" ;;
   json) printf '{"id":"item-42","n":3,"nested":{"list":[1,"two",true]},"none":null}\n' ;;
+  jsonarr) printf '[{"id":"a","name":"A","tags":["x","y"]},{"id":"b","name":"B","tags":[]}]\n' ;;
   twodocs) printf '{}\n{}\n' ;;
   init)
     if [ -e "$MYDATA_HOME/store" ]; then

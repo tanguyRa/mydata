@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/tanguy/mydata/backend/internal/chunk"
+	"github.com/tanguy/mydata/backend/internal/index"
 	"github.com/tanguy/mydata/backend/internal/item"
 	"github.com/tanguy/mydata/backend/internal/oplog"
 )
@@ -194,6 +195,12 @@ type PutInput struct {
 	// ModTime is the file's modification time, used as the event date; zero
 	// means the time of the put.
 	ModTime time.Time
+	// FileName is the name of the file put, from which the content type and
+	// the `ext:` system tag are derived; empty means Name.
+	FileName string
+	// Source is the `source:` system tag's value (tag.SourceCLI, ...);
+	// empty means no source tag.
+	Source string
 }
 
 // Put stores the content of r as a new item and returns it. The content
@@ -297,4 +304,34 @@ func (s *Store) Rename(id, name string) (item.Item, error) {
 		return item.Item{}, err
 	}
 	return s.Item(id)
+}
+
+// Tag adds user tags to item id and returns the item. Tags are normalised
+// (package tag); an error wrapping tag.ErrInvalid or tag.ErrSystem (a tag
+// in a system namespace) adds none of them.
+// TODO(M1-04): stub written in the RED phase.
+func (s *Store) Tag(id string, tags []string) (item.Item, error) {
+	return s.Item(id)
+}
+
+// Untag removes user tags from item id and returns the item; removing a
+// tag the item does not carry is a no-op. Removing a system tag fails with
+// an error wrapping tag.ErrSystem and removes none of them.
+// TODO(M1-04): stub written in the RED phase.
+func (s *Store) Untag(id string, tags []string) (item.Item, error) {
+	return s.Item(id)
+}
+
+// Find returns the items matching every term (see package index), sorted
+// by ID. A term it cannot parse is an error wrapping index.ErrInvalidTerm.
+// TODO(M1-04): stub written in the RED phase.
+func (s *Store) Find(terms []string) ([]item.Item, error) {
+	return nil, nil
+}
+
+// Tags lists every tag carried by at least one item, with its item count,
+// sorted by tag.
+// TODO(M1-04): stub written in the RED phase.
+func (s *Store) Tags() ([]index.TagCount, error) {
+	return nil, nil
 }

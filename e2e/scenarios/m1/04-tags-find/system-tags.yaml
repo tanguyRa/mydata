@@ -1,0 +1,103 @@
+name: put derives type, ext and source system tags; find type:markdown and ext:pdf
+description: >
+  Ticket M1-04, acceptance criterion 4 (user story 11). System tags are
+  derived on put: `type:` (text, markdown, csv, pdf, image, binary),
+  `ext:` (the file's lowercased extension, none without one) and
+  `source:cli`. `show` lists user tags (`tags`) and system tags
+  (`system_tags`) separately.
+devices: [a]
+fixtures: fixtures
+steps:
+  - args: [init]
+  - args: [--json, put, a.md]
+    capture: {a: id}
+  - args: [--json, put, b.PDF]
+    capture: {b: id}
+
+  - name: find type:markdown returns a.md
+    args: [--json, find, type:markdown]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${a}", name: a.md}]}
+  - name: find ext:pdf returns b.PDF (the extension is lowercased)
+    args: [--json, find, ext:pdf]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${b}", name: b.PDF}]}
+  - name: find type:pdf returns b.PDF
+    args: [--json, find, type:pdf]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${b}"}]}
+  - name: find source:cli returns both
+    args: [--json, find, source:cli]
+    expect:
+      json_len: {.: 2}
+
+  - name: show lists system tags apart from (empty) user tags
+    args: [--json, show, "${a}"]
+    expect:
+      json_len: {tags: 0, system_tags: 3}
+      json_contains: {system_tags: ["type:markdown", "ext:md", "source:cli"]}
+  - args: [--json, show, "${b}"]
+    expect:
+      json_len: {tags: 0, system_tags: 3}
+      json_contains: {system_tags: ["type:pdf", "ext:pdf", "source:cli"]}
+  - name: system tags are not user tags in find output
+    args: [--json, find, ext:md]
+    expect:
+      json: {0.tags: []}
+
+  - name: other types
+    args: [--json, put, notes.txt]
+    capture: {notes: id}
+  - args: [--json, show, "${notes}"]
+    expect:
+      json_contains: {system_tags: ["type:text", "ext:txt", "source:cli"]}
+  - args: [--json, put, data.csv]
+    capture: {csv: id}
+  - args: [--json, show, "${csv}"]
+    expect:
+      json_contains: {system_tags: ["type:csv", "ext:csv"]}
+  - args: [--json, put, photo.png]
+    capture: {png: id}
+  - args: [--json, show, "${png}"]
+    expect:
+      json_contains: {system_tags: ["type:image", "ext:png"]}
+  - name: a file without an extension gets no ext tag
+    args: [--json, put, blob]
+    capture: {blob: id}
+  - args: [--json, show, "${blob}"]
+    expect:
+      json_len: {system_tags: 2}
+      json_contains: {system_tags: ["type:binary", "source:cli"]}
+
+  - name: a user tag shows apart from the system tags
+    args: [tag, "${a}", work]
+  - args: [--json, show, "${a}"]
+    expect:
+      json: {tags: [work]}
+      json_len: {system_tags: 3}
+      json_excludes: {system_tags: [work]}
+  - name: human show prints user tags and system tags on separate lines
+    args: [show, "${a}"]
+    expect:
+      stdout_regex:
+        - '(?m)^Tags:[^\n]*\bwork\b'
+        - '(?m)^System tags:[^\n]*type:markdown'
+        - '(?m)^System tags:[^\n]*ext:md'
+        - '(?m)^System tags:[^\n]*source:cli'
+  - name: a renamed item keeps the system tags derived on put
+    args: [rename, "${a}", Notes]
+  - args: [--json, find, ext:md]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${a}", name: Notes}]}
+
+  - name: with --name, ext and type still come from the file put
+    args: [--json, put, c.md, --name, Plain name]
+    capture: {named: id}
+  - args: [--json, show, "${named}"]
+    expect:
+      json: {name: Plain name}
+      json_contains: {system_tags: ["type:markdown", "ext:md"]}

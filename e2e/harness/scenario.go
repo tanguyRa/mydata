@@ -66,7 +66,17 @@ type Expect struct {
 	// JSONRegex maps a JSON path to a regular expression its value must
 	// match; non-string values are matched in their compact JSON form.
 	JSONRegex map[string]string `yaml:"json_regex"`
-	Files     []FileExpect      `yaml:"files"`
+	// JSONLen maps a JSON path to the length its array (or object, in keys)
+	// must have.
+	JSONLen map[string]int `yaml:"json_len"`
+	// JSONContains maps a JSON path to values its array must contain, in any
+	// order. A wanted object matches an element holding at least its keys
+	// with equal values; any other wanted value must equal an element.
+	JSONContains map[string][]any `yaml:"json_contains"`
+	// JSONExcludes maps a JSON path to values (matched as for JSONContains)
+	// that no element of its array may match. A missing path fails.
+	JSONExcludes map[string][]any `yaml:"json_excludes"`
+	Files        []FileExpect     `yaml:"files"`
 }
 
 // FileExpect checks a file after a step. Path is relative to the scenario's

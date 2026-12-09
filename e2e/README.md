@@ -65,6 +65,13 @@ steps:
       json_present: [error.message]       # path exists, any value
       json_regex:                         # value matches (non-strings in compact JSON)
         id: '^[0-9A-Z]{26}$'
+      json_len:                           # array length (or object key count); "." is the root
+        .: 2
+      json_contains:                      # the array holds a match for each value, in any order
+        .: [{id: "${a}"}, {id: "${b}"}]   #   an object matches an element with at least its keys
+        0.tags: [work]
+      json_excludes:                      # no element of the array matches any of these
+        .: [{id: "${c}"}]
       files:                  # relative to the working dir, or absolute via ${home.a}
         - path: out/report.md
           exists: true        # default true
@@ -77,6 +84,16 @@ steps:
   - device: a
     args: [show, "${item_id}"]
 ```
+
+### Arrays
+
+Results whose order is not part of the contract (search results, tag sets)
+are checked with `json_len`, `json_contains` and `json_excludes`. A wanted
+object in `json_contains`/`json_excludes` matches an element that holds at
+least its keys with equal values (each value compared exactly, so a nested
+array must match in full and in order); any other wanted value must equal an
+element. Unordered equality of a set is `json_len` plus `json_contains`.
+The root document is the path `.`.
 
 ### Variables
 

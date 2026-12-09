@@ -1,0 +1,34 @@
+name: hierarchy matches whole segments only; tag:wor does not match work
+description: >
+  Ticket M1-04, acceptance criterion 2 (user story 9). A tag path is split
+  on `/`; `tag:<path>` matches only when every segment of the path equals
+  the corresponding leading segment of the item's tag.
+devices: [a]
+fixtures: fixtures
+steps:
+  - args: [init]
+  - args: [--json, put, a.md]
+    capture: {a: id}
+  - args: [--json, put, c.md]
+    capture: {c: id}
+  - args: [tag, "${a}", work/clientA]
+  - args: [tag, "${c}", workshop]
+
+  - name: tag:wor matches nothing
+    args: [--json, find, tag:wor]
+    expect:
+      json_len: {.: 0}
+  - name: tag:work/client does not match work/clientA
+    args: [--json, find, tag:work/client]
+    expect:
+      json_len: {.: 0}
+  - name: tag:work does not match workshop
+    args: [--json, find, tag:work]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${a}"}]}
+  - name: tag:workshop matches workshop only
+    args: [--json, find, tag:workshop]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${c}"}]}
