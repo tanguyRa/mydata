@@ -1,0 +1,98 @@
+# E2E acceptance scenarios
+
+Language-agnostic acceptance tests (ADR-0001). Scenarios are YAML data files
+under `scenarios/`; the harness in `harness/` runs them against a `mydata`
+binary through its public interface only: arguments, stdin, environment,
+stdout, stderr, exit code and files.
+
+## Running
+
+```sh
+make e2e                                  # whole suite
+cd e2e && go test -run 'TestScenarios/m1/01-init-status/init-twice' .   # one scenario
+make test                                 # Go dev tests, incl. the harness self-tests
+```
+
+### Pointing the harness at another binary
+
+Set `MYDATA_BIN` to the executable under test (a path, or a name on `PATH`):
+
+```sh
+MYDATA_BIN=/path/to/other-mydata make e2e
+```
+
+Unset, the harness builds `backend/cmd/mydata` into a temporary directory.
+Any implementation that honours the CLI contract below can be checked.
+
+## What the binary sees
+
+- Each scenario declares its **devices**. Each device gets its own empty data
+  directory, passed as `MYDATA_HOME`, and its own `HOME`.
+- Commands run in the scenario's **working directory**, which starts empty
+  or as a copy of the scenario's fixtures.
+- Inherited `MYDATA_*`, `HOME` and `EDITOR` variables are removed; only what
+  the scenario sets is visible (`MYDATA_FAKE_NOW`, `EDITOR`, ...).
+
+## Scenario format
+
+```yaml
+name: init twice fails with already_initialised   # required
+description: free text                            # optional
+devices: [a, b]           # required; each gets its own data dir
+fixtures: fixtures/mail   # optional; dir relative to this file, copied into the working dir
+steps:
+  - name: second init fails   # optional label for reports
+    device: a                 # required when there are several devices
+    args: [--json, init]      # CLI arguments, without the program name
+    stdin: "text"             # optional
+    env:                      # optional extra environment
+      MYDATA_FAKE_NOW: "2026-01-01T00:00:00Z"
+      EDITOR: "sh -c 'echo hi > \"$1\"' --"
+    timeout: 10s              # optional, default 30s
+    expect:
+      exit: nonzero           # integer or "nonzero"; default 0
+      stdout: "exact text"    # exact match
+      stdout_contains: [a, b]
+      stdout_regex: ['^id: \w+']
+      stderr: "..."           # stderr, stderr_contains, stderr_regex likewise
+      json:                   # stdout must be exactly one JSON document
+        error.code: already_initialised   # dotted path; numeric segments index arrays
+        items.0.tags: [a, b]              # any JSON value
+      json_present: [error.message]       # path exists, any value
+      files:                  # relative to the working dir, or absolute via ${home.a}
+        - path: out/report.md
+          exists: true        # default true
+          content: "exact"
+          contains: [part]
+    capture:                  # save JSON values for later steps
+      item_id: id
+  - device: a
+    args: [show, "${item_id}"]
+```
+
+### Variables
+
+`${name}` is replaced in `args`, `stdin`, `env` values and every expected
+string (including JSON values and file paths). Unknown names fail the step.
+
+| Variable      | Value                                   |
+|---------------|-----------------------------------------|
+| `${workdir}`  | the scenario's working directory        |
+| `${home.<d>}` | device `<d>`'s data directory           |
+| `${<name>}`   | a value captured by an earlier step     |
+
+Steps run in order; a scenario stops at its first failing step and reports
+every failed assertion of that step with the command's exit code, stdout and
+stderr.
+
+### Layout
+
+- `scenarios/<milestone>/<ticket>/<case>.yaml`; every `*.yaml`/`*.yml` file is
+  a scenario, except under directories named `fixtures`.
+- Fixture files live next to scenarios, in a `fixtures/` directory.
+
+### Room to grow
+
+Every step names its `device`, so device processes (daemons), cutting and
+restoring links between devices (M3) and a fake Gmail server (M2) can be
+added as new step kinds without changing existing scenarios.

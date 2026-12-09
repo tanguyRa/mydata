@@ -1,0 +1,11 @@
+name: with --json, errors are one JSON document on stdout
+description: >
+  Ticket M1-01. --json is global: every command prints one JSON document on
+  stdout, errors as {"error": {"code", "message"}} with a non-zero exit code.
+devices: [a]
+steps:
+  - name: unknown command with --json
+    args: [--json, no-such-command]
+    expect:
+      exit: nonzero
+      json_present: [error.code, error.message]

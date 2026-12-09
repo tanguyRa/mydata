@@ -1,0 +1,17 @@
+name: status on a dir with no store fails with not_initialised
+description: Ticket M1-01. Commands on an uninitialised data dir fail clearly.
+devices: [a]
+steps:
+  - name: status --json on an empty dir
+    args: [status, --json]
+    expect:
+      exit: nonzero
+      json:
+        error.code: not_initialised
+      json_present: [error.message]
+
+  - name: human status on an empty dir writes an error to stderr
+    args: [status]
+    expect:
+      exit: nonzero
+      stderr_regex: ['\S']

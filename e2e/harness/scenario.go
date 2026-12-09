@@ -1,0 +1,191 @@
+// Package harness runs language-agnostic e2e acceptance scenarios (ADR-0001)
+// against a mydata binary chosen by configuration.
+//
+// Scenarios are YAML data files; see e2e/README.md for the format.
+package harness
+
+import (
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+// Scenario is one acceptance scenario loaded from a data file.
+type Scenario struct {
+	Name        string   `yaml:"name"`
+	Description string   `yaml:"description"`
+	Devices     []string `yaml:"devices"`
+	// Fixtures is a directory, relative to the scenario file, whose contents
+	// are copied into the scenario's working directory before the first step.
+	Fixtures string `yaml:"fixtures"`
+	Steps    []Step `yaml:"steps"`
+
+	// File is the path the scenario was loaded from (set by Load).
+	File string `yaml:"-"`
+}
+
+// Step runs one CLI command on one device and checks its outcome.
+type Step struct {
+	Name    string            `yaml:"name"`
+	Device  string            `yaml:"device"`
+	Args    []string          `yaml:"args"`
+	Stdin   string            `yaml:"stdin"`
+	Env     map[string]string `yaml:"env"`
+	Timeout string            `yaml:"timeout"`
+	Expect  Expect            `yaml:"expect"`
+	// Capture maps a variable name to a JSON path in stdout. Captured values
+	// are available to later steps as ${name}.
+	Capture map[string]string `yaml:"capture"`
+}
+
+// Expect lists the assertions for a step. Unset fields are not checked,
+// except Exit, which defaults to 0.
+type Expect struct {
+	Exit           *ExitCode      `yaml:"exit"`
+	Stdout         *string        `yaml:"stdout"`
+	StdoutContains []string       `yaml:"stdout_contains"`
+	StdoutRegex    []string       `yaml:"stdout_regex"`
+	Stderr         *string        `yaml:"stderr"`
+	StderrContains []string       `yaml:"stderr_contains"`
+	StderrRegex    []string       `yaml:"stderr_regex"`
+	JSON           map[string]any `yaml:"json"`
+	JSONPresent    []string       `yaml:"json_present"`
+	Files          []FileExpect   `yaml:"files"`
+}
+
+// FileExpect checks a file after a step. Path is relative to the scenario's
+// working directory unless absolute (for example ${home.a}/...).
+type FileExpect struct {
+	Path     string   `yaml:"path"`
+	Exists   *bool    `yaml:"exists"`
+	Content  *string  `yaml:"content"`
+	Contains []string `yaml:"contains"`
+}
+
+// ExitCode is either an exact exit code or "nonzero".
+type ExitCode struct {
+	Code    int
+	NonZero bool
+}
+
+// UnmarshalYAML accepts an integer or the string "nonzero".
+func (e *ExitCode) UnmarshalYAML(n *yaml.Node) error {
+	if n.Value == "nonzero" {
+		e.NonZero = true
+		return nil
+	}
+	c, err := strconv.Atoi(n.Value)
+	if err != nil {
+		return fmt.Errorf("line %d: exit must be an integer or \"nonzero\", got %q", n.Line, n.Value)
+	}
+	e.Code = c
+	return nil
+}
+
+func (e ExitCode) matches(code int) bool {
+	if e.NonZero {
+		return code != 0
+	}
+	return code == e.Code
+}
+
+func (e ExitCode) String() string {
+	if e.NonZero {
+		return "nonzero"
+	}
+	return strconv.Itoa(e.Code)
+}
+
+// Load reads and validates one scenario file.
+func Load(path string) (*Scenario, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var sc Scenario
+	dec := yaml.NewDecoder(strings.NewReader(string(data)))
+	dec.KnownFields(true)
+	if err := dec.Decode(&sc); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	sc.File = path
+	if err := sc.validate(); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return &sc, nil
+}
+
+// LoadDir loads every *.yaml / *.yml file under dir, recursively, sorted by path.
+func LoadDir(dir string) ([]*Scenario, error) {
+	var files []string
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			// Fixture directories hold input data, not scenarios.
+			if d.Name() == "fixtures" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if ext := filepath.Ext(p); ext == ".yaml" || ext == ".yml" {
+			files = append(files, p)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	sort.Strings(files)
+	out := make([]*Scenario, 0, len(files))
+	for _, f := range files {
+		sc, err := Load(f)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, sc)
+	}
+	return out, nil
+}
+
+func (sc *Scenario) validate() error {
+	if sc.Name == "" {
+		return fmt.Errorf("scenario has no name")
+	}
+	if len(sc.Devices) == 0 {
+		return fmt.Errorf("scenario declares no devices")
+	}
+	seen := map[string]bool{}
+	for _, d := range sc.Devices {
+		if d == "" || strings.ContainsAny(d, "/\\ .") {
+			return fmt.Errorf("invalid device name %q", d)
+		}
+		if seen[d] {
+			return fmt.Errorf("device %q declared twice", d)
+		}
+		seen[d] = true
+	}
+	if len(sc.Steps) == 0 {
+		return fmt.Errorf("scenario has no steps")
+	}
+	for i, st := range sc.Steps {
+		if st.Device == "" && len(sc.Devices) == 1 {
+			sc.Steps[i].Device = sc.Devices[0]
+		} else if !seen[st.Device] {
+			return fmt.Errorf("step %d (%s): unknown device %q", i+1, st.Name, st.Device)
+		}
+		if st.Timeout != "" {
+			if _, err := parseDuration(st.Timeout); err != nil {
+				return fmt.Errorf("step %d (%s): %w", i+1, st.Name, err)
+			}
+		}
+	}
+	return nil
+}

@@ -1,7 +1,7 @@
 OP_ENV_FILE := .env.secrets.op
 COMPOSE := docker compose --env-file .env -f compose.yml
 
-.PHONY: start stop build restart cleanup
+.PHONY: start stop build restart cleanup test e2e
 
 start:
 	@if [ -f "$(OP_ENV_FILE)" ]; then \
@@ -40,3 +40,13 @@ cleanup:
 		$(COMPOSE) down -v --remove-orphans; \
 	fi
 
+
+# Go dev tests (ADR-0001): the backend module and the e2e harness's own self-tests.
+test:
+	cd e2e && go test ./harness/...
+	cd backend && go test ./...
+
+# E2E acceptance scenarios (e2e/scenarios) against $$MYDATA_BIN,
+# or a fresh build of backend/cmd/mydata when unset.
+e2e:
+	cd e2e && go test -count=1 -run '^TestScenarios$$' .

@@ -1,0 +1,26 @@
+name: init twice fails with already_initialised
+description: Ticket M1-01. A second `init` on the same data dir is refused.
+devices: [a]
+steps:
+  - name: first init succeeds
+    args: [init]
+
+  - name: second init fails as JSON (global --json before the command)
+    args: [--json, init]
+    expect:
+      exit: nonzero
+      json:
+        error.code: already_initialised
+      json_present: [error.message]
+
+  - name: second init fails in human mode with a message on stderr
+    args: [init]
+    expect:
+      exit: nonzero
+      stderr_regex: ['\S']
+
+  - name: the store is still usable
+    args: [status, --json]
+    expect:
+      json:
+        items: 0

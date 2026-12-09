@@ -1,29 +1,12 @@
+// Command mydata is the single mydata binary: main storage daemon and CLI.
 package main
 
 import (
-	"log"
-	"net/http"
 	"os"
-	"time"
 
-	"github.com/tanguy/mydata/backend/internal/server"
+	"github.com/tanguy/mydata/backend/internal/cli"
 )
 
 func main() {
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "8080"
-	}
-
-	handler := server.NewRouter()
-	srv := &http.Server{
-		Addr:              ":" + port,
-		Handler:           handler,
-		ReadHeaderTimeout: 5 * time.Second,
-	}
-
-	log.Printf("mydata listening on :%s", port)
-	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-		log.Fatalf("server failed: %v", err)
-	}
+	os.Exit(cli.Run(os.Args[1:], os.Getenv, os.Stdin, os.Stdout, os.Stderr))
 }

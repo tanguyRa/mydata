@@ -1,0 +1,25 @@
+name: init on an empty data dir, then status reports an empty store
+description: >
+  Ticket M1-01. `init` creates a main storage in the device's data directory
+  (MYDATA_HOME, set by the harness); `status` reports the path, 0 items and
+  the bytes used.
+devices: [a]
+steps:
+  - name: init on an empty dir succeeds
+    args: [init]
+    expect:
+      exit: 0
+
+  - name: status --json reports zero items
+    args: [status, --json]
+    expect:
+      exit: 0
+      json:
+        items: 0
+      json_present: [path, bytes_used]
+
+  - name: human status shows the storage path
+    args: [status]
+    expect:
+      exit: 0
+      stdout_contains: ["${home.a}"]

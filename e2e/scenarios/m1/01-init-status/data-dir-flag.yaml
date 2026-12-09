@@ -1,0 +1,19 @@
+name: --data-dir selects the data directory over MYDATA_HOME
+description: Ticket M1-01. The data dir comes from --data-dir, else MYDATA_HOME.
+devices: [a]
+steps:
+  - name: init in an explicit data dir
+    args: [init, --data-dir, "${workdir}/store"]
+
+  - name: status on that dir
+    args: [status, --json, --data-dir, "${workdir}/store"]
+    expect:
+      json:
+        items: 0
+
+  - name: MYDATA_HOME (the device's own dir) is untouched
+    args: [status, --json]
+    expect:
+      exit: nonzero
+      json:
+        error.code: not_initialised

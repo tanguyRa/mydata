@@ -1,0 +1,35 @@
+name: two devices in one scenario have separate data dirs
+description: >
+  Ticket M1-01. Each device gets its own data directory: initialising one
+  does not initialise the other.
+devices: [a, b]
+steps:
+  - name: init a
+    device: a
+    args: [init]
+
+  - name: b is still uninitialised
+    device: b
+    args: [status, --json]
+    expect:
+      exit: nonzero
+      json:
+        error.code: not_initialised
+
+  - name: a is initialised
+    device: a
+    args: [status, --json]
+    expect:
+      json:
+        items: 0
+
+  - name: b can be initialised on its own
+    device: b
+    args: [init]
+
+  - name: b is now initialised
+    device: b
+    args: [status, --json]
+    expect:
+      json:
+        items: 0
