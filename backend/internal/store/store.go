@@ -67,6 +67,13 @@ type Status struct {
 	Role      string `json:"role"`
 	Items     int    `json:"items"`
 	BytesUsed int64  `json:"bytes_used"`
+	// LogicalBytes is the sum of the items' current version sizes.
+	LogicalBytes int64 `json:"logical_bytes"`
+	// StoredBytes is what the chunks take on disk, after dedup and
+	// compression.
+	StoredBytes int64 `json:"stored_bytes"`
+	// Chunks is the number of distinct chunks stored.
+	Chunks int `json:"chunks"`
 }
 
 // Option configures an opened store.

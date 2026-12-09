@@ -1,0 +1,27 @@
+name: content below the minimum chunk size is one chunk
+description: >
+  Ticket M1-03 (ADR-0002: small files are one chunk). `show --json` reports
+  the current version's chunk count; a small text file is one chunk and
+  round-trips. Putting it again as another item adds no chunk.
+devices: [a]
+generate:
+  - {path: note.txt, size: 3000, pattern: text}
+steps:
+  - args: [init]
+  - args: [--json, put, note.txt]
+    capture: {id: id}
+  - args: [--json, show, "${id}"]
+    expect:
+      json: {chunks: 1, size: 3000}
+  - args: [--json, status]
+    expect:
+      json: {chunks: 1, logical_bytes: 3000}
+      json_num:
+        stored_bytes: "< 3000"
+  - args: [--json, put, note.txt]
+  - args: [--json, status]
+    expect:
+      json: {chunks: 1, logical_bytes: 6000}
+  - args: [get, "${id}"]
+    expect:
+      stdout_file: note.txt

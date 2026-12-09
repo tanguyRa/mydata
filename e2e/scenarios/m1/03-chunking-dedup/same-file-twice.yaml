@@ -1,0 +1,61 @@
+name: putting the same 5 MiB file twice adds no chunks and no stored bytes
+description: >
+  Ticket M1-03, acceptance criteria 1 and 4 (user stories 4, 30). Two items
+  with the same content share their chunks: `chunks` and `stored_bytes` do
+  not grow on the second put, while `logical_bytes` (the sum of the items'
+  current version sizes) doubles. Both items round-trip byte-identical.
+  `stored_bytes` counts chunk storage only (after dedup and compression),
+  so it is unchanged by the second put's metadata.
+devices: [a]
+generate:
+  - {path: five.bin, size: 5MiB, seed: 1}
+steps:
+  - args: [init]
+  - name: an empty store has nothing stored
+    args: [--json, status]
+    expect:
+      json: {logical_bytes: 0, stored_bytes: 0, chunks: 0}
+
+  - name: first put
+    args: [--json, put, five.bin]
+    capture: {first: id}
+  - name: content above the minimum chunk size is split into several chunks
+    args: [--json, status]
+    expect:
+      json: {items: 1, logical_bytes: 5242880}
+      json_num:
+        chunks: ">= 2"
+        stored_bytes: ">= 5MiB"   # random bytes do not compress
+    capture: {chunks1: chunks, stored1: stored_bytes}
+
+  - name: second put of the same content, as another item
+    args: [--json, put, five.bin, --name, five-again.bin]
+    capture: {second: id}
+  - name: chunks and stored bytes do not grow, logical bytes double
+    args: [--json, status]
+    expect:
+      json: {items: 2}
+      json_num:
+        chunks: "== ${chunks1}"
+        stored_bytes: "== ${stored1}"
+        logical_bytes: "== 2 * 5MiB"
+
+  - name: show lists the version's chunk count
+    args: [--json, show, "${first}"]
+    expect:
+      json_num:
+        chunks: "== ${chunks1}"
+  - args: [--json, show, "${second}"]
+    expect:
+      json_num:
+        chunks: "== ${chunks1}"
+
+  - name: both items round-trip byte-identical
+    args: [get, "${first}", -o, first.out]
+    expect:
+      files:
+        - {path: first.out, same_as: five.bin}
+  - args: [get, "${second}", -o, second.out]
+    expect:
+      files:
+        - {path: second.out, same_as: five.bin}
