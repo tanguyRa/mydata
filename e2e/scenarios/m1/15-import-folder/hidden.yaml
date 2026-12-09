@@ -1,0 +1,39 @@
+name: hidden files and folders are skipped unless --hidden
+description: >
+  Ticket M1-15, acceptance criterion 6. A file or folder whose name starts
+  with a dot is not imported by default; --hidden imports it too.
+devices: [a]
+generate:
+  - {path: tree/seen.txt, content: "seen\n"}
+  - {path: tree/.hidden/x.txt, content: "x\n"}
+  - {path: tree/docs/.dotfile, content: "dot\n"}
+steps:
+  - args: [init]
+  - name: skipped by default
+    args: [--json, import, tree]
+    expect:
+      json: {added: 1, updated: 0, errors: []}
+  - args: [--json, find, source:import]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{name: seen.txt}]}
+  - args: [--json, find, tag:import/.hidden]
+    expect:
+      json_len: {.: 0}
+
+  - name: imported with --hidden
+    args: [--json, import, --hidden, tree]
+    expect:
+      json: {added: 2, updated: 0, errors: []}
+  - args: [--json, find, tag:import/.hidden]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{name: x.txt}]}
+  - args: [--json, find, source:import]
+    expect:
+      json_len: {.: 3}
+      json_contains: {.: [{name: seen.txt}, {name: x.txt}, {name: .dotfile}]}
+  - name: re-run with --hidden skips all three
+    args: [--json, import, --hidden, tree]
+    expect:
+      json: {added: 0, updated: 0, skipped: 3, errors: []}

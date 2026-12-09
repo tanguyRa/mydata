@@ -99,6 +99,7 @@ func commands() []command {
 		{name: "untag", args: "<id> <tag>...", summary: "remove tags from an item", run: runUntag},
 		{name: "link", args: "<from> <to> [--type <type>]", summary: "link an item to another (type default: references)", run: runLink},
 		{name: "unlink", args: "<from> <to> [--type <type>]", summary: "remove a link between two items", run: runUnlink},
+		{name: "import", args: "<dir> [--hidden]", summary: "import every file under a folder, tagged import/<folder> (re-running is safe)", run: runImport},
 		{name: "find", args: "<filter>...", summary: "list items matching a filter (invoice \"quarterly report\" tag:x type:pdf -tag:paid date:>2024-03)", run: runFind},
 		{name: "set-date", args: "<id> <date>|--clear", summary: "override an item's event date, or drop the override", run: runSetDate},
 		{name: "reindex", summary: "drop the index and rebuild it from the items and their content", run: runReindex},

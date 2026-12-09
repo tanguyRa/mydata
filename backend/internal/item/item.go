@@ -14,7 +14,9 @@
 //
 // Operation bodies are JSON (createBody, renameBody, Version, tagsBody);
 // chunk IDs are hex. System tags travel in item.create: they are derived
-// once, on put (a later version keeps them).
+// once, on put (a later version keeps them). So does the origin of an
+// imported file (Origin: import root and relative path), the key that
+// makes re-importing a folder idempotent.
 // User tags are an add/remove set (ADR-0004): replayed in HLC order, the
 // latest of a tag's item.tag and item.untag decides whether the item
 // carries it.
@@ -84,10 +86,21 @@ type Item struct {
 	Tags []string
 	// SystemTags are the system tags derived on put, sorted.
 	SystemTags []string
+	// Origin is where an imported item comes from; nil for other items.
+	Origin *Origin
 	// LinksOut are the links from this item, LinksIn those to it; each
 	// sorted by type, then by the other item's ID.
 	LinksOut []Link
 	LinksIn  []Link
+}
+
+// Origin is the file an item was imported from (`mydata import`): the
+// import root's identity (its absolute path, symlinks resolved) and the
+// file's path relative to it, `/`-separated. Together they are the
+// idempotence key of an import.
+type Origin struct {
+	Root string `json:"root"`
+	Path string `json:"path"`
 }
 
 // Current is the item's latest version.
@@ -141,6 +154,8 @@ type Create struct {
 	Version         Version
 	// SystemTags are the system tags derived on put (package tag).
 	SystemTags []string
+	// Origin is set for an imported file.
+	Origin *Origin
 }
 
 type createBody struct {
@@ -151,6 +166,7 @@ type createBody struct {
 	EventDateSource string   `json:"event_date_source,omitempty"`
 	Version         Version  `json:"version"`
 	SystemTags      []string `json:"system_tags,omitempty"`
+	Origin          *Origin  `json:"origin,omitempty"`
 }
 
 type tagsBody struct {
@@ -171,7 +187,7 @@ func newOp(kind, id string, body any) (oplog.Op, error) {
 
 // CreateOp returns the operation creating item id; the log stamps its HLC.
 func CreateOp(id string, c Create) (oplog.Op, error) {
-	return newOp(KindCreate, id, createBody{Name: c.Name, ContentType: c.ContentType, EventDate: c.EventDate.UTC(), EventDateSource: c.EventDateSource, Version: c.Version, SystemTags: c.SystemTags})
+	return newOp(KindCreate, id, createBody{Name: c.Name, ContentType: c.ContentType, EventDate: c.EventDate.UTC(), EventDateSource: c.EventDateSource, Version: c.Version, SystemTags: c.SystemTags, Origin: c.Origin})
 }
 
 // RenameOp returns the operation renaming item id.
@@ -254,6 +270,7 @@ func (m *Model) apply(op oplog.Op) error {
 			Created:         op.HLC.Time(),
 			Versions:        []Version{v},
 			SystemTags:      b.SystemTags,
+			Origin:          b.Origin,
 		}, tags: map[string]bool{}, out: map[Link]bool{}, in: map[Link]bool{},
 			baseDate: b.EventDate, baseSource: source}
 	case KindRename:
@@ -323,6 +340,10 @@ func (e *entry) snapshot() Item {
 	c := e.Item
 	c.Versions = append([]Version(nil), e.Versions...)
 	c.SystemTags = append([]string(nil), e.SystemTags...)
+	if e.Origin != nil {
+		o := *e.Origin
+		c.Origin = &o
+	}
 	c.Tags = make([]string, 0, len(e.tags))
 	for t := range e.tags {
 		c.Tags = append(c.Tags, t)

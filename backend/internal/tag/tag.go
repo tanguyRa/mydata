@@ -21,8 +21,10 @@
 //
 // System tags are derived on put and kept apart from user tags: `type:`
 // (text, markdown, csv, pdf, image, binary), `ext:` (the file's lowercased
-// extension) and `source:` (cli, ...). A user cannot add or remove a tag in
-// these namespaces.
+// extension), `source:` (cli, import) and, for an imported file, the
+// hierarchical `import/<relative dir path>` (`import` alone for a file at
+// the root of the imported folder; see Import). A user cannot add or remove
+// a tag in these namespaces.
 package tag
 
 import (
@@ -44,7 +46,14 @@ var (
 )
 
 // Source values for the `source:` system tag.
-const SourceCLI = "cli"
+const (
+	SourceCLI    = "cli"
+	SourceImport = "import"
+)
+
+// ImportRoot is the root of the hierarchical `import/<path>` system tags
+// carried by imported files (ADR-0003).
+const ImportRoot = "import"
 
 // System tag keys.
 const (
@@ -102,10 +111,34 @@ func Normalize(raw string) (string, error) {
 }
 
 // IsSystem reports whether t is in a system namespace (`type:`, `ext:`,
-// `source:`).
+// `source:`, `import` and below).
 func IsSystem(t string) bool {
+	if t == ImportRoot || strings.HasPrefix(t, ImportRoot+"/") {
+		return true
+	}
 	key, _, ok := strings.Cut(t, ":")
 	return ok && (key == KeyType || key == KeyExt || key == KeySource)
+}
+
+// Import is the `import/<dir>` system tag of a file imported from dir, its
+// `/`-separated directory relative to the import root (`.` or empty for
+// the root itself, which gives the bare `import` tag). Characters a tag
+// cannot hold (whitespace, control characters) become `_`, so every
+// folder gets a findable tag.
+func Import(dir string) string {
+	dir = strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) || unicode.IsControl(r) || r == utf8.RuneError {
+			return '_'
+		}
+		return r
+	}, strings.ToValidUTF8(dir, "_"))
+	if dir == "." || dir == "" {
+		return ImportRoot
+	}
+	if t, err := Normalize(ImportRoot + "/" + dir); err == nil {
+		return t
+	}
+	return ImportRoot
 }
 
 // System returns the system tags derived on put for a file named fileName

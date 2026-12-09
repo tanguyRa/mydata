@@ -163,3 +163,37 @@ func TestTornFinalLineIsIgnoredAndReplaced(t *testing.T) {
 		t.Fatalf("Ops = %+v, want create then rename", ops)
 	}
 }
+
+func TestAppendAllStampsABatchInOrderAfterTheLog(t *testing.T) {
+	dir := t.TempDir()
+	l, err := oplog.Open(dir, clock(t0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := appendAll(t, l, op("k", "a"))[0]
+	batch, err := l.AppendAll([]oplog.Op{op("k", "b"), op("k", "c")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(batch) != 2 || !first.HLC.Less(batch[0].HLC) || !batch[0].HLC.Less(batch[1].HLC) {
+		t.Fatalf("batch = %+v after %+v, want 2 ops stamped in order after it", batch, first.HLC)
+	}
+	l2, err := oplog.Open(dir, clock(t0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ops, err := l2.Ops()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var items []string
+	for _, o := range ops {
+		items = append(items, o.Item)
+	}
+	if !reflect.DeepEqual(items, []string{"a", "b", "c"}) {
+		t.Errorf("reopened ops = %q, want a b c", items)
+	}
+	if got, err := l.AppendAll(nil); err != nil || got != nil {
+		t.Errorf("AppendAll(nil) = %v, %v; want nothing", got, err)
+	}
+}
