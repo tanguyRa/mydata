@@ -16,6 +16,8 @@
 //   - `key:value` is a Term (`tag:x` is Term{"tag", "x"}); a value may be
 //     double-quoted to hold spaces or parentheses, the quotes are not part
 //     of it; values are returned as written (normalising is the index's job);
+//   - `@name` is a Saved reference to a saved filter, at the start of a
+//     term only (in a value `@` is an ordinary character);
 //   - `date:` is a Date: a half-open UTC interval [From, To), a zero bound
 //     being unbounded. A period (`2024`, `2024-03`, `2024-03-15`) covers
 //     itself; `>p` starts after p, `>=p` at p, `<p` ends before p, `<=p`
@@ -32,7 +34,8 @@ import (
 	"time"
 )
 
-// Expr is a node of a parsed filter: And, Or, Not, Term, Date or Text.
+// Expr is a node of a parsed filter: And, Or, Not, Term, Date, Text or
+// Saved.
 type Expr interface{ expr() }
 
 // And matches items matching every operand.
@@ -205,6 +208,8 @@ func (p *parser) unary() (Expr, error) {
 		return nil, p.errorf(p.pos, "expected a term before )")
 	case p.atOr():
 		return nil, p.errorf(p.pos, "or needs a term on each side")
+	case c == '@':
+		return p.saved()
 	}
 	return p.term()
 }

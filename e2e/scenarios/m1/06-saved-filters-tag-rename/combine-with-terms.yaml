@@ -1,0 +1,54 @@
+name: a saved filter combines with more terms
+description: >
+  Ticket M1-06, acceptance criterion 2 (user story 12). `find @invoices
+  date:2024` narrows the saved filter; a saved filter is one operand (its
+  own `or` does not leak), and can be negated.
+devices: [a]
+generate:
+  - {path: inv2023.txt, content: "2023\n", mtime: "2023-06-01T12:00:00Z"}
+  - {path: inv2024.txt, content: "2024\n", mtime: "2024-06-01T12:00:00Z"}
+  - {path: paid2024.txt, content: "paid\n", mtime: "2024-07-01T12:00:00Z"}
+  - {path: other2024.txt, content: "other\n", mtime: "2024-08-01T12:00:00Z"}
+steps:
+  - args: [init]
+  - args: [--json, put, inv2023.txt]
+    capture: {i2023: id}
+  - args: [--json, put, inv2024.txt]
+    capture: {i2024: id}
+  - args: [--json, put, paid2024.txt]
+    capture: {paid: id}
+  - args: [--json, put, other2024.txt]
+    capture: {other: id}
+  - args: [tag, "${i2023}", invoice]
+  - args: [tag, "${i2024}", invoice]
+  - args: [tag, "${paid}", invoice, paid]
+  - args: [tag, "${other}", other]
+  - args: [filter, save, invoices, "tag:invoice -tag:paid"]
+
+  - name: "@invoices alone"
+    args: [--json, find, "@invoices"]
+    expect:
+      json_len: {.: 2}
+      json_contains: {.: [{id: "${i2023}"}, {id: "${i2024}"}]}
+  - name: "@invoices date:2024 narrows it"
+    args: [--json, find, "@invoices", "date:2024"]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${i2024}"}]}
+  - name: the same as one argument
+    args: [--json, find, "@invoices date:2024"]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${i2024}"}]}
+  - name: a negated saved filter
+    args: [--json, find, "-@invoices"]
+    expect:
+      json_len: {.: 2}
+      json_contains: {.: [{id: "${paid}"}, {id: "${other}"}]}
+
+  - name: a saved filter with or stays one operand
+    args: [filter, save, either, "tag:invoice or tag:other"]
+  - args: [--json, find, "@either", "date:2024", "-tag:paid"]
+    expect:
+      json_len: {.: 2}
+      json_contains: {.: [{id: "${i2024}"}, {id: "${other}"}]}

@@ -24,6 +24,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"lukechampine.com/blake3"
 )
@@ -221,7 +222,9 @@ func (s *Store) path(id ID) string {
 // it is cut, so Put holds at most MaxSize bytes of the stream. An empty
 // stream is one empty chunk, so every version has chunks.
 func (s *Store) Put(r io.Reader) ([]ID, error) {
-	c := NewChunker(r)
+	buf := chunkerBufs.Get().(*[]byte)
+	defer chunkerBufs.Put(buf)
+	c := &Chunker{r: r, buf: (*buf)[:0]}
 	var ids []ID
 	for {
 		plain, err := c.Next()
@@ -246,6 +249,13 @@ func (s *Store) Put(r io.Reader) ([]ID, error) {
 	}
 	return ids, nil
 }
+
+// chunkerBufs recycles the chunker's MaxSize buffer across Puts (a
+// folder import puts thousands of files).
+var chunkerBufs = sync.Pool{New: func() any {
+	b := make([]byte, 0, MaxSize)
+	return &b
+}}
 
 func (s *Store) putChunk(plain []byte) (ID, error) {
 	id := Sum(plain)

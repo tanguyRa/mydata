@@ -1,0 +1,63 @@
+name: a saved filter runs like the filter it names and is listed
+description: >
+  Ticket M1-06, acceptance criterion 1 (user story 12). `filter save <name>
+  <filter>` saves a filter (its arguments after the name are joined with
+  spaces, like `find`, so a leading `-tag:x` is a negated term);
+  `find @<name>` runs it; `filter list --json` returns an array of
+  {name, filter}. `filter save --json` returns the saved {name, filter}.
+devices: [a]
+generate:
+  - {path: unpaid.txt, content: "unpaid\n"}
+  - {path: paid.txt, content: "paid\n"}
+  - {path: note.txt, content: "note\n"}
+steps:
+  - args: [init]
+  - args: [--json, put, unpaid.txt]
+    capture: {unpaid: id}
+  - args: [--json, put, paid.txt]
+    capture: {paid: id}
+  - args: [--json, put, note.txt]
+    capture: {note: id}
+  - args: [tag, "${unpaid}", invoice]
+  - args: [tag, "${paid}", invoice, paid]
+  - args: [tag, "${note}", note]
+
+  - name: filter save prints the saved filter
+    args: [--json, filter, save, invoices, "tag:invoice", "-tag:paid"]
+    expect:
+      json: {name: invoices, filter: "tag:invoice -tag:paid"}
+
+  - name: find tag:invoice -tag:paid
+    args: [--json, find, "tag:invoice", "-tag:paid"]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${unpaid}", name: unpaid.txt, tags: [invoice]}]}
+  - name: find @invoices matches the same items
+    args: [--json, find, "@invoices"]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${unpaid}", name: unpaid.txt, tags: [invoice]}]}
+
+  - name: a filter given as one quoted argument is the same
+    args: [--json, filter, save, notes, "tag:note or tag:paid"]
+    expect:
+      json: {name: notes, filter: "tag:note or tag:paid"}
+  - args: [--json, find, "@notes"]
+    expect:
+      json_len: {.: 2}
+      json_contains: {.: [{id: "${note}"}, {id: "${paid}"}]}
+
+  - name: filter list --json shows every saved filter
+    args: [--json, filter, list]
+    expect:
+      json_len: {.: 2}
+      json_contains:
+        .:
+          - {name: invoices, filter: "tag:invoice -tag:paid"}
+          - {name: notes, filter: "tag:note or tag:paid"}
+  - name: human filter list prints each name with its filter
+    args: [filter, list]
+    expect:
+      stdout_regex:
+        - '(?m)^invoices\s+tag:invoice -tag:paid$'
+        - '(?m)^notes\s+tag:note or tag:paid$'

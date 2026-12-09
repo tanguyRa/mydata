@@ -1,0 +1,31 @@
+name: an identical file at two paths gives two items whose chunks are stored once
+description: >
+  Ticket M1-15, acceptance criterion 4 (reuses M1-03 dedup). The
+  idempotence key is the path, so two paths are two items, but their
+  content is stored once.
+devices: [a]
+generate:
+  - {path: tree/one/same.bin, size: 3MiB, seed: 7}
+  - {path: tree/two/same.bin, copy_of: tree/one/same.bin}
+steps:
+  - args: [init]
+  - args: [--json, import, tree]
+    expect:
+      json: {added: 2, updated: 0, skipped: 0, errors: []}
+  - args: [--json, find, tag:import/one]
+    expect:
+      json_len: {.: 1}
+    capture: {one: 0.id}
+  - args: [--json, find, tag:import/two]
+    expect:
+      json_len: {.: 1}
+      json_excludes: {.: [{id: "${one}"}]}
+  - args: [--json, show, "${one}"]
+    capture: {chunks: chunks}
+  - name: two items, chunks stored once
+    args: [--json, status]
+    expect:
+      json: {items: 2, logical_bytes: 6291456}
+      json_num:
+        chunks: "== ${chunks}"
+        stored_bytes: "<= 3MiB + 64KiB"

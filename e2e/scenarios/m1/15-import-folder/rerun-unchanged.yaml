@@ -1,0 +1,40 @@
+name: re-running an unchanged import skips every file
+description: >
+  Ticket M1-15, acceptance criterion 2 (user story 29). The idempotence key
+  is the path relative to the import root plus the root's identity, so the
+  same root named another way (absolute path, trailing slash) is the same
+  import. Same path, same content: skipped.
+devices: [a]
+generate:
+  - {path: tree/docs/a.txt, content: "alpha\n"}
+  - {path: tree/docs/work/b.md, content: "# beta\n"}
+  - {path: tree/top.csv, content: "x,y\n1,2\n"}
+steps:
+  - args: [init]
+  - args: [--json, import, tree]
+    expect:
+      json: {added: 3, updated: 0, skipped: 0, errors: []}
+  - args: [--json, status]
+    expect:
+      json: {items: 3}
+
+  - name: re-run unchanged
+    args: [--json, import, tree]
+    expect:
+      json: {added: 0, updated: 0, skipped: 3, errors: []}
+  - name: human report of the re-run
+    args: [import, tree]
+    expect:
+      stdout_regex: ['\badded: 0\b', '\bskipped: 3\b']
+  - name: status item count unchanged
+    args: [--json, status]
+    expect:
+      json: {items: 3}
+
+  - name: the same root by its absolute path, with a trailing slash
+    args: [--json, import, "${workdir}/tree/"]
+    expect:
+      json: {added: 0, updated: 0, skipped: 3, errors: []}
+  - args: [--json, status]
+    expect:
+      json: {items: 3}

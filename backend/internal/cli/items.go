@@ -38,6 +38,8 @@ type itemResult struct {
 	Columns    []string `json:"columns,omitempty"`
 	Rows       *int     `json:"rows,omitempty"`
 	ParseError string   `json:"parse_error,omitempty"`
+	// Origin is the file an imported item comes from (absent otherwise).
+	Origin *item.Origin `json:"origin,omitempty"`
 }
 
 func newItemResult(it item.Item) itemResult {
@@ -53,6 +55,7 @@ func newItemResult(it item.Item) itemResult {
 		Tags:            nonNil(it.Tags),
 		SystemTags:      nonNil(it.SystemTags),
 		Chunks:          len(it.Current().Chunks),
+		Origin:          it.Origin,
 	}
 	if t := it.Current().Table; t != nil {
 		if t.Error != "" {
@@ -90,6 +93,9 @@ func (r itemResult) human(w io.Writer) {
 	}
 	if r.ParseError != "" {
 		fmt.Fprintf(w, "CSV:          parse error: %s\n", r.ParseError)
+	}
+	if r.Origin != nil {
+		fmt.Fprintf(w, "Origin:       %s\n", filepath.Join(r.Origin.Root, filepath.FromSlash(r.Origin.Path)))
 	}
 }
 
