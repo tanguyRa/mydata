@@ -1,0 +1,3 @@
+# Two test levels: dev tests and language-agnostic e2e acceptance tests
+
+Go is the first implementation, but the language is not the point. Tests are split in two: **dev tests** (Go, for red-green TDD, free to touch internals) and **e2e acceptance tests**, which are data files (scenarios) run by a harness against public interfaces only: the CLI (args, stdin, stdout, exit codes, files), the device protocol and the HTTP API. Each scenario starts devices as separate processes with isolated data dirs, can cut and restore links between them, and uses a fake Gmail server. Acceptance criteria are expressed as e2e scenarios so that a reimplementation (another language, a P2P peer) can be checked against the same suite.

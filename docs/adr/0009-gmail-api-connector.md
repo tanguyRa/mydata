@@ -1,0 +1,3 @@
+# Gmail through the Gmail API, polled, read-only, never deleting
+
+The first connector uses the Gmail API with the user's own OAuth client (set to production status so refresh tokens don't expire after 7 days), not IMAP with an app password. Push notifications need a public endpoint, which conflicts with ADR-0006, so the connector polls incremental history. It runs on one designated trusted replica and is idempotent by Gmail message ID. Each email is its own item (raw `.eml` plus parsed fields), attachments are separate deduplicated items, threads become links, labels become `gmail:<label>` tags. It never writes to Gmail, and an email deleted in Gmail is tagged, not removed. Connectors sit behind a common interface so IMAP providers can follow.

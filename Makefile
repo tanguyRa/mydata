@@ -1,8 +1,7 @@
 OP_ENV_FILE := .env.secrets.op
 COMPOSE := docker compose --env-file .env -f compose.yml
-SQLC_CONFIG := sqlc.yaml
 
-.PHONY: start stop build restart cleanup sqlc
+.PHONY: start stop build restart cleanup
 
 start:
 	@if [ -f "$(OP_ENV_FILE)" ]; then \
@@ -41,9 +40,3 @@ cleanup:
 		$(COMPOSE) down -v --remove-orphans; \
 	fi
 
-sqlc:
-	@if command -v sqlc >/dev/null 2>&1; then \
-		sqlc generate -f $(SQLC_CONFIG); \
-	else \
-		docker run --rm -v "$(PWD):/src" -w /src sqlc/sqlc generate -f $(SQLC_CONFIG); \
-	fi

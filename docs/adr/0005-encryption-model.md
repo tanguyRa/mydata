@@ -1,0 +1,3 @@
+# Encryption: passphrase-derived master key, keyed chunk IDs, trusted/untrusted replicas
+
+A master key is derived from a passphrase (Argon2id) and backed by a printed recovery key; per-item data keys are wrapped by the master key. Chunk IDs are a keyed hash (HMAC) of plaintext so dedup works across the user's devices without leaking content equality to outsiders. Untrusted replicas store and serve ciphertext only and never index. Each trusted replica is configured for auto-unlock (wrapped key on disk, relying on disk encryption) or manual unlock (CLI, secret command, or the web UI after login). Losing both the passphrase and the recovery key loses the data, by design.

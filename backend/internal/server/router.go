@@ -19,7 +19,7 @@ func NewRouter() http.Handler {
 		w.WriteHeader(http.StatusOK)
 		_ = json.NewEncoder(w).Encode(healthResponse{
 			Status:    "ok",
-			Service:   "mydata-backend",
+			Service:   "mydata",
 			Timestamp: time.Now().UTC().Format(time.RFC3339),
 		})
 	})
