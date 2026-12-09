@@ -3,6 +3,7 @@ module github.com/tanguy/mydata/backend
 go 1.25.0
 
 require (
+	gopkg.in/yaml.v3 v3.0.1
 	lukechampine.com/blake3 v1.4.1
 	modernc.org/sqlite v1.59.0
 )

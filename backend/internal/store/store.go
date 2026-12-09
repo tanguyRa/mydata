@@ -241,7 +241,8 @@ func (s *Store) Put(r io.Reader, in PutInput) (item.Item, error) {
 		fileName = in.Name
 	}
 	contentType := detectContentType(fileName, head)
-	cr := &countingReader{r: br}
+	content, capture := capturing(br, contentType)
+	cr := &countingReader{r: content}
 	ids, err := s.chunks.Put(cr)
 	if err != nil {
 		return item.Item{}, err
@@ -251,15 +252,18 @@ func (s *Store) Put(r io.Reader, in PutInput) (item.Item, error) {
 	if eventDate.IsZero() {
 		eventDate, dateSource = now, item.DateSourceIngested
 	}
+	v := item.Version{Chunks: ids, Size: cr.n}
+	capture.derive(&v, contentType)
 	id := item.NewID(now)
 	op, err := item.CreateOp(id, item.Create{
 		Name:        in.Name,
 		ContentType: contentType,
 		EventDate:   eventDate,
 		// The event date precedence (PRD): override, source-specific dates
-		// (later tickets), mtime, ingestion time.
+		// (the content's, on v; others in later tickets), mtime, ingestion
+		// time.
 		EventDateSource: dateSource,
-		Version:         item.Version{Chunks: ids, Size: cr.n},
+		Version:         v,
 		SystemTags:      tag.System(fileName, contentType, in.Source),
 	})
 	if err != nil {
@@ -339,19 +343,22 @@ var ErrVersionNotFound = errors.New("no such version")
 // returns an error wrapping ErrNotFound.
 //
 // The item keeps its name, content type and event date: a version only
-// changes the content.
+// changes the content, and what the content declares (derived tags, a
+// content date) is derived again from it.
 func (s *Store) PutVersion(id string, r io.Reader) (it item.Item, added bool, err error) {
 	if it, err = s.Item(id); err != nil {
 		return item.Item{}, false, err
 	}
 	// Chunking is deterministic, so identical bytes give the identical
 	// chunk list, and storing them again writes nothing (chunks dedup).
-	cr := &countingReader{r: r}
+	content, capture := capturing(r, it.ContentType)
+	cr := &countingReader{r: content}
 	ids, err := s.chunks.Put(cr)
 	if err != nil {
 		return item.Item{}, false, err
 	}
 	v := item.Version{Chunks: ids, Size: cr.n}
+	capture.derive(&v, it.ContentType)
 	if it.Current().SameContent(v) {
 		return it, false, nil
 	}
@@ -394,17 +401,17 @@ func Version(it item.Item, n int) (item.Version, error) {
 // (package tag); an error wrapping tag.ErrInvalid or tag.ErrSystem (a tag
 // in a system namespace) adds none of them.
 func (s *Store) Tag(id string, tags []string) (item.Item, error) {
-	return s.changeTags(id, tags, item.TagOp)
+	return s.changeTags(id, tags, item.TagOp, false)
 }
 
 // Untag removes user tags from item id and returns the item; removing a
 // tag the item does not carry is a no-op. Removing a system tag fails with
 // an error wrapping tag.ErrSystem and removes none of them.
 func (s *Store) Untag(id string, tags []string) (item.Item, error) {
-	return s.changeTags(id, tags, item.UntagOp)
+	return s.changeTags(id, tags, item.UntagOp, true)
 }
 
-func (s *Store) changeTags(id string, raw []string, newOp func(string, []string) (oplog.Op, error)) (item.Item, error) {
+func (s *Store) changeTags(id string, raw []string, newOp func(string, []string) (oplog.Op, error), untag bool) (item.Item, error) {
 	var tags []string
 	for _, r := range raw {
 		t, err := tag.Normalize(r)
@@ -418,11 +425,19 @@ func (s *Store) changeTags(id string, raw []string, newOp func(string, []string)
 			tags = append(tags, t)
 		}
 	}
-	if _, err := s.Item(id); err != nil {
+	it, err := s.Item(id)
+	if err != nil {
 		return item.Item{}, err
 	}
 	if len(tags) == 0 {
-		return s.Item(id)
+		return it, nil
+	}
+	if untag {
+		for _, t := range tags {
+			if slices.Contains(it.DerivedTags, t) && !slices.Contains(it.Tags, t) {
+				return item.Item{}, fmt.Errorf("%w: %s", tag.ErrDerived, t)
+			}
+		}
 	}
 	op, err := newOp(id, tags)
 	if err != nil {
@@ -454,7 +469,8 @@ func (s *Store) Tags() ([]index.TagCount, error) {
 // d3: item.link / item.unlink (the links table).
 // d4: item.set_date (the event date override and its source).
 // d5: the items' text (package extract), searched by full-text terms.
-const indexDerivation = "d5"
+// d6: derived tags (item_tags, system 0) and Markdown text.
+const indexDerivation = "d6"
 
 // indexDir is the index's directory in the data dir.
 const indexDir = "index"

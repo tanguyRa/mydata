@@ -41,6 +41,7 @@ const (
 	codeFileError          = "file_error"
 	codeInvalidTag         = "invalid_tag"
 	codeSystemTag          = "system_tag"
+	codeDerivedTag         = "derived_tag"
 	codeInvalidTerm        = "invalid_term"
 	codeBadFilter          = "bad_filter"
 	codeInvalidDate        = "invalid_date"

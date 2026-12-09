@@ -22,14 +22,16 @@ type itemResult struct {
 	Size        int64  `json:"size"`
 	ContentType string `json:"content_type"`
 	EventDate   string `json:"event_date"`
-	// EventDateSource is where EventDate comes from: override, mtime or
-	// ingested.
+	// EventDateSource is where EventDate comes from: override, content,
+	// mtime or ingested.
 	EventDateSource string `json:"event_date_source"`
 	CreatedAt       string `json:"created_at"`
 	Versions        int    `json:"versions"`
-	// Tags are the user tags; SystemTags those derived on put.
-	Tags       []string `json:"tags"`
-	SystemTags []string `json:"system_tags"`
+	// Tags are the user tags; DerivedTags those the current version's
+	// content declares (Markdown); SystemTags those derived on put.
+	Tags        []string `json:"tags"`
+	DerivedTags []string `json:"derived_tags"`
+	SystemTags  []string `json:"system_tags"`
 	// Chunks is the current version's chunk count.
 	Chunks int `json:"chunks"`
 }
@@ -45,6 +47,7 @@ func newItemResult(it item.Item) itemResult {
 		CreatedAt:       it.Created.UTC().Format(time.RFC3339),
 		Versions:        len(it.Versions),
 		Tags:            nonNil(it.Tags),
+		DerivedTags:     nonNil(it.DerivedTags),
 		SystemTags:      nonNil(it.SystemTags),
 		Chunks:          len(it.Current().Chunks),
 	}
@@ -67,6 +70,7 @@ func (r itemResult) human(w io.Writer) {
 	fmt.Fprintf(w, "Created:      %s\n", r.CreatedAt)
 	fmt.Fprintf(w, "Versions:     %d\n", r.Versions)
 	fmt.Fprintf(w, "Tags:         %s\n", strings.Join(r.Tags, " "))
+	fmt.Fprintf(w, "Derived tags: %s\n", strings.Join(r.DerivedTags, " "))
 	fmt.Fprintf(w, "System tags:  %s\n", strings.Join(r.SystemTags, " "))
 	fmt.Fprintf(w, "Chunks:       %d\n", r.Chunks)
 }

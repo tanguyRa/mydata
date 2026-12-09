@@ -8,13 +8,21 @@
 //   - item.version: a new current version of an existing item
 //   - item.tag / item.untag: add or remove user tags (an add/remove set)
 //   - item.set_date: set or clear the user's event date override (last
-//     writer, by HLC, wins; clearing restores the date from item.create)
+//     writer, by HLC, wins; clearing restores the date it would have
+//     without one)
 //   - item.link / item.unlink: add or remove a typed link to another item
 //     (an add/remove set keyed by target and type; filed under the source)
 //
 // Operation bodies are JSON (createBody, renameBody, Version, tagsBody);
 // chunk IDs are hex. System tags travel in item.create: they are derived
 // once, on put (a later version keeps them).
+// Content-derived metadata travels in the Version (in item.create and
+// item.version): `derived_tags` and `content_date`, computed from the
+// version's content when it is stored (package extract), so the model
+// derives an item's derived tags and content date from its current version
+// without reading chunks. Both are omitted when the content declares
+// nothing (format decision, to freeze in #16; versions stored before M1-08
+// carry none).
 // User tags are an add/remove set (ADR-0004): replayed in HLC order, the
 // latest of a tag's item.tag and item.untag decides whether the item
 // carries it.
@@ -48,6 +56,11 @@ const (
 type Version struct {
 	Chunks []chunk.ID `json:"chunks"`
 	Size   int64      `json:"size"`
+	// DerivedTags and ContentDate are what the version's content declares
+	// (package extract: Markdown front matter and #hashtags), derived once
+	// when the version is stored; absent when it declares nothing.
+	DerivedTags []string   `json:"derived_tags,omitempty"`
+	ContentDate *time.Time `json:"content_date,omitempty"`
 	// Created is the wall time of the operation that added the version; it
 	// is not part of operation bodies (Rebuild sets it from the op's HLC).
 	Created time.Time `json:"-"`
@@ -75,7 +88,7 @@ type Item struct {
 	// EventDate is the date the item is about (for a put: the file's mtime).
 	EventDate time.Time
 	// EventDateSource is where EventDate comes from: DateSourceOverride,
-	// DateSourceMtime or DateSourceIngested.
+	// DateSourceContent, DateSourceMtime or DateSourceIngested.
 	EventDateSource string
 	// Created is the wall time of the item's create operation.
 	Created  time.Time
@@ -215,6 +228,7 @@ type entry struct {
 	out, in    map[Link]bool
 	baseDate   time.Time
 	baseSource string
+	override   *time.Time // the user's event date override
 }
 
 // Rebuild applies ops in HLC order (whatever their order in the slice).
@@ -260,6 +274,7 @@ func (m *Model) apply(op oplog.Op) error {
 			SystemTags:      b.SystemTags,
 		}, tags: map[string]bool{}, out: map[Link]bool{}, in: map[Link]bool{},
 			baseDate: b.EventDate, baseSource: source}
+		m.items[op.Item].resolveDate()
 	case KindRename:
 		it, ok := m.items[op.Item]
 		if !ok {
@@ -281,6 +296,7 @@ func (m *Model) apply(op oplog.Op) error {
 		}
 		v.Created = op.HLC.Time()
 		it.Versions = append(it.Versions, v)
+		it.resolveDate()
 	case KindTag, KindUntag:
 		it, ok := m.items[op.Item]
 		if !ok {
@@ -327,6 +343,7 @@ func (e *entry) snapshot() Item {
 	c := e.Item
 	c.Versions = append([]Version(nil), e.Versions...)
 	c.SystemTags = append([]string(nil), e.SystemTags...)
+	c.DerivedTags = append([]string(nil), e.Current().DerivedTags...)
 	c.Tags = make([]string, 0, len(e.tags))
 	for t := range e.tags {
 		c.Tags = append(c.Tags, t)

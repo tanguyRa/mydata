@@ -6,6 +6,8 @@
 //     with a BOM; anything else that is not valid UTF-8 is read as
 //     Windows-1252 (a superset of Latin-1), so the text is always valid
 //     UTF-8.
+//   - text/markdown: the body as text, plus derived tags and an event date
+//     from the YAML front matter and the body's #hashtags (markdown.go).
 //
 // Other content types (binary, images, PDFs, ...) have no text and are
 // indexed by metadata only.
@@ -35,20 +37,16 @@ func Has(contentType string, size int64) bool {
 // Text returns the searchable text of content of the given content type
 // (as stored on the item, parameters included), and false when that type
 // has no extractor or content is larger than MaxSize. The text is valid
-// UTF-8.
+// UTF-8. It is Extract's Text.
 func Text(contentType string, content []byte) (string, bool) {
-	if len(content) > MaxSize {
-		return "", false
-	}
-	x := extractors[mediaType(contentType)]
-	if x == nil {
-		return "", false
-	}
-	return x(content), true
+	c, ok := Extract(contentType, content)
+	return c.Text, ok
 }
 
-var extractors = map[string]func([]byte) string{
-	"text/plain": plainText,
+// extractors maps a media type to its extractor.
+var extractors = map[string]func([]byte) Content{
+	"text/plain":    func(b []byte) Content { return Content{Text: plainText(b)} },
+	"text/markdown": markdown,
 }
 
 func mediaType(contentType string) string {
@@ -120,10 +118,16 @@ type Content struct {
 	Date time.Time
 }
 
-// Extract derives the Content of content of the given content type, and
-// false when that type has no extractor or content is larger than MaxSize.
-//
-// TODO(M1-08): stub; the Markdown extractor is not written yet.
+// Extract derives the Content of content of the given content type (as
+// stored on the item, parameters included), and false when that type has
+// no extractor or content is larger than MaxSize.
 func Extract(contentType string, content []byte) (Content, bool) {
-	return Content{}, false
+	if len(content) > MaxSize {
+		return Content{}, false
+	}
+	x := extractors[mediaType(contentType)]
+	if x == nil {
+		return Content{}, false
+	}
+	return x(content), true
 }

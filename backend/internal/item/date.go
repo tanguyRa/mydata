@@ -7,8 +7,8 @@ import (
 )
 
 // Event date sources (Item.EventDateSource), by precedence (PRD): a user
-// override, then source-specific dates (later tickets), then the import
-// mtime, then the ingestion time.
+// override, then the date the content declares (other source-specific
+// dates: later tickets), then the import mtime, then the ingestion time.
 const (
 	DateSourceOverride = "override"
 	// DateSourceContent: the date the content declares (Markdown front
@@ -36,16 +36,31 @@ func SetDateOp(id string, d time.Time) (oplog.Op, error) {
 }
 
 // ClearDateOp returns the operation dropping item id's event date
-// override, so its event date is the one it had before any override.
+// override, so its event date is the one it would have without one.
 func ClearDateOp(id string) (oplog.Op, error) {
 	return newOp(KindSetDate, id, setDateBody{})
 }
 
 // applySetDate applies an item.set_date body to e.
 func (e *entry) applySetDate(b setDateBody) {
-	if b.Date == nil {
-		e.EventDate, e.EventDateSource = e.baseDate, e.baseSource
-		return
+	e.override = nil
+	if b.Date != nil {
+		u := b.Date.UTC()
+		e.override = &u
 	}
-	e.EventDate, e.EventDateSource = b.Date.UTC(), DateSourceOverride
+	e.resolveDate()
+}
+
+// resolveDate sets e's event date by precedence: the user's override, the
+// date the current version's content declares, then the date it was
+// created with (mtime or ingestion time).
+func (e *entry) resolveDate() {
+	switch {
+	case e.override != nil:
+		e.EventDate, e.EventDateSource = *e.override, DateSourceOverride
+	case e.Current().ContentDate != nil:
+		e.EventDate, e.EventDateSource = e.Current().ContentDate.UTC(), DateSourceContent
+	default:
+		e.EventDate, e.EventDateSource = e.baseDate, e.baseSource
+	}
 }

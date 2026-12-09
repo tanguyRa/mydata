@@ -6,7 +6,8 @@
 // Queries run a parsed filter (package query) as one SQL statement. Terms:
 //   - tag:<path>   matches a tag equal to <path> or below it (`tag:work`
 //     matches `work` and `work/clientA`, not `workshop`)
-//   - <key>:<value> matches that exact key:value tag, user or system
+//   - <key>:<value> matches that exact key:value tag, user, derived or
+//     system
 //     (`client:acme`, `type:markdown`, `ext:pdf`)
 //   - date: matches the event date (items.event_date) in a range
 //   - links-to:<id>[/<type>]    items with a link to <id>
@@ -40,7 +41,9 @@
 //	item_text                    FTS5 over items.text: external content,
 //	                             keyed by items.rowid, unicode61 tokenizer
 //	                             (case folding, diacritics removed)
-//	item_tags(tag, item, system) one row per tag an item carries
+//	item_tags(tag, item, system) one row per tag an item carries (user,
+//	                             derived or system; system is 1 only for
+//	                             system tags)
 //	links(src, dst, type)        one row per link, by item ID
 //
 // items keeps an integer rowid so the full-text table uses it as its

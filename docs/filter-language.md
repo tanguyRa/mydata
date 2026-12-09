@@ -50,8 +50,8 @@ word     = bare without ":"
 
 | Term | Matches |
 | --- | --- |
-| `tag:<path>` | a user or system tag equal to `<path>` or below it: `tag:work` matches `work` and `work/clientA`, not `workshop` |
-| `<key>:<value>` | the exact `key:value` tag, user or system: `client:acme`, `type:pdf`, `ext:md`, `source:cli` |
+| `tag:<path>` | a user, derived or system tag equal to `<path>` or below it: `tag:work` matches `work` and `work/clientA`, not `workshop` |
+| `<key>:<value>` | the exact `key:value` tag, user, derived or system: `client:acme`, `type:pdf`, `ext:md`, `source:cli` |
 | `date:<range>` | the item's event date (below) |
 | `links-to:<id>[/<type>]` | items with a link to item `<id>` |
 | `linked-from:<id>[/<type>]` | items item `<id>` links to |
@@ -69,12 +69,23 @@ The keys `tag`, `date`, `linked`, `links-to` and `linked-from` have their own
 meaning here, so no tag can use them as its key (`mydata tag` rejects
 `date:x`).
 
+Derived tags are the tags a Markdown note's content declares: its front
+matter `tags:` (a list or a comma-separated string), `key:value` for its
+other scalar front matter keys when that makes a valid tag (`author:
+alice` gives `author:alice`), and its body `#hashtags` (`#work/clientA`;
+not headings, code, or a `#` glued to a word such as a URL fragment). They
+follow the current version's content, are matched like any tag, and are
+listed apart (`derived_tags`); `untag` refuses them (`derived_tag`): edit
+the note instead. A front matter `date:` is the note's event date, above
+its mtime and below a `set-date` override (source `content`).
+
 ## Full text
 
 A bare word (no `:`) or a double-quoted phrase is searched in the items'
 text, as extracted by the Extractors (`backend/internal/extract`): for now
 `text/plain` items up to 1 MiB (UTF-8, UTF-16 with a byte order mark, else
-read as Windows-1252). Other items (binary, images, bigger text) have no
+read as Windows-1252) and `text/markdown` ones (the body, plus the values
+of other scalar front matter keys; not the front matter keys). Other items (binary, images, bigger text) have no
 text: they are found by their tags and dates only.
 
 - Words are split on anything but letters and digits, and matched

@@ -107,8 +107,9 @@ func fingerprint(it item.Item) string {
 		Name, ContentType       string
 		Size, EventDate, Create int64
 		Tags, SystemTags        []string
+		DerivedTags             []string
 		Links                   []item.Link
-	}{it.Name, it.ContentType, it.Current().Size, unixSeconds(it.EventDate), unixSeconds(it.Created), it.Tags, it.SystemTags, it.LinksOut})
+	}{it.Name, it.ContentType, it.Current().Size, unixSeconds(it.EventDate), unixSeconds(it.Created), it.Tags, it.SystemTags, it.DerivedTags, it.LinksOut})
 	if err != nil { // plain strings and numbers: cannot happen
 		panic(err)
 	}
@@ -240,7 +241,7 @@ func (w *writer) addTagsLinks(rowid int64, it item.Item) error {
 	for _, list := range []struct {
 		tags   []string
 		system bool
-	}{{it.Tags, false}, {it.SystemTags, true}} {
+	}{{it.Tags, false}, {it.DerivedTags, false}, {it.SystemTags, true}} {
 		for _, t := range list.tags {
 			if _, err := w.insTag.Exec(t, rowid, list.system); err != nil {
 				return err

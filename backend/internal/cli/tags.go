@@ -24,6 +24,8 @@ func tagError(err error, id string) error {
 		return newError(codeInvalidTag, "%v", err)
 	case errors.Is(err, tag.ErrSystem):
 		return newError(codeSystemTag, "%v", err)
+	case errors.Is(err, tag.ErrDerived):
+		return newError(codeDerivedTag, "%v", err)
 	case errors.Is(err, index.ErrInvalidTerm):
 		return newError(codeInvalidTerm, "%v", err)
 	}
