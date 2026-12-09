@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/tanguy/mydata/backend/internal/item"
@@ -179,6 +180,9 @@ func runRename(e *env, args []string) (result, error) {
 	pos, err := parseFlags(flags("rename"), args, 2, 2)
 	if err != nil {
 		return nil, err
+	}
+	if strings.TrimSpace(pos[1]) == "" {
+		return nil, usageError("rename: the name must not be empty")
 	}
 	s, err := e.openStore()
 	if err != nil {

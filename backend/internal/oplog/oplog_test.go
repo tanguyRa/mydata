@@ -2,6 +2,8 @@ package oplog_test
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
@@ -123,5 +125,41 @@ func TestEmptyLogHasNoOps(t *testing.T) {
 	ops, err := l.Ops()
 	if err != nil || len(ops) != 0 {
 		t.Fatalf("Ops = %v, %v; want none", ops, err)
+	}
+}
+
+// A crash in the middle of an append leaves a final line without its
+// newline: it was never acknowledged, so it is ignored and the next append
+// replaces it.
+func TestTornFinalLineIsIgnoredAndReplaced(t *testing.T) {
+	dir := t.TempDir()
+	l, err := oplog.Open(dir, clock(t0, t0.Add(time.Second)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	appendAll(t, l, op("item.create", "A"))
+	f, err := os.OpenFile(filepath.Join(dir, "ops.jsonl"), os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(`{"hlc":{"wall":1`); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+
+	l, err = oplog.Open(dir, clock(t0.Add(time.Second)))
+	if err != nil {
+		t.Fatalf("Open with a torn final line: %v", err)
+	}
+	if ops, err := l.Ops(); err != nil || len(ops) != 1 {
+		t.Fatalf("Ops = %d ops, %v; want 1 op", len(ops), err)
+	}
+	appendAll(t, l, op("item.rename", "A"))
+	ops, err := l.Ops()
+	if err != nil {
+		t.Fatalf("Ops after append: %v", err)
+	}
+	if len(ops) != 2 || ops[1].Kind != "item.rename" {
+		t.Fatalf("Ops = %+v, want create then rename", ops)
 	}
 }

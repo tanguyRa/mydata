@@ -240,7 +240,7 @@ func (s *Store) putChunk(plain []byte) (ID, error) {
 		return ID{}, err
 	}
 	p := s.path(id)
-	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+	if err := s.mkShard(filepath.Dir(p)); err != nil {
 		return ID{}, fmt.Errorf("chunk: %w", err)
 	}
 	if err := writeFileAtomic(p, c); err != nil {
@@ -249,8 +249,21 @@ func (s *Store) putChunk(plain []byte) (ID, error) {
 	return id, nil
 }
 
-// writeFileAtomic writes data to a temporary file next to path, syncs it
-// and renames it into place, so path is either absent or complete.
+// mkShard creates a shard directory, syncing the store directory when it
+// is new so the shard survives a crash.
+func (s *Store) mkShard(dir string) error {
+	if _, err := os.Stat(dir); err == nil {
+		return nil
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	return syncDir(s.dir)
+}
+
+// writeFileAtomic writes data to a temporary file next to path, syncs it,
+// renames it into place and syncs the directory, so path is either absent
+// or complete, and durable once this returns.
 func writeFileAtomic(path string, data []byte) error {
 	f, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
 	if err != nil {
@@ -269,7 +282,19 @@ func writeFileAtomic(path string, data []byte) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	if err := os.Rename(tmp, path); err != nil {
+		return err
+	}
+	return syncDir(filepath.Dir(path))
+}
+
+func syncDir(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return d.Sync()
 }
 
 // Get writes the content of the chunk list to w, in order. It returns an

@@ -3,14 +3,16 @@
 // the item model is rebuilt (ADR-0004, PRD working assumption 3).
 //
 // On disk the log is one file, ops.jsonl: one JSON-encoded Op per line,
-// appended in HLC order.
+// appended in HLC order. Each append is a single write ending in a newline,
+// synced before Append returns; a final line without its newline is a torn
+// append that was never acknowledged, so readers ignore it and the next
+// Append cuts it off.
 //
 // M1-02 has one writer per log; exchanging operations with peers and
 // merging come with replication (M3).
 package oplog
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"fmt"
@@ -73,7 +75,7 @@ func Open(dir string, now func() time.Time) (*Log, error) {
 		return nil, fmt.Errorf("oplog: create log: %w", err)
 	}
 	l := &Log{path: filepath.Join(dir, fileName), now: now}
-	ops, err := l.read()
+	ops, _, err := l.read()
 	if err != nil {
 		return nil, err
 	}
@@ -94,9 +96,20 @@ func (l *Log) Append(op Op) (Op, error) {
 	if err != nil {
 		return Op{}, fmt.Errorf("oplog: encode: %w", err)
 	}
+	_, valid, err := l.read()
+	if err != nil {
+		return Op{}, err
+	}
+	_, statErr := os.Stat(l.path)
+	created := os.IsNotExist(statErr)
 	f, err := os.OpenFile(l.path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
 		return Op{}, fmt.Errorf("oplog: %w", err)
+	}
+	// Cut off a torn final line, if any, so the new line starts clean.
+	if err := f.Truncate(valid); err != nil {
+		f.Close()
+		return Op{}, fmt.Errorf("oplog: append: %w", err)
 	}
 	if _, err := f.Write(append(line, '\n')); err != nil {
 		f.Close()
@@ -109,13 +122,18 @@ func (l *Log) Append(op Op) (Op, error) {
 	if err := f.Close(); err != nil {
 		return Op{}, fmt.Errorf("oplog: append: %w", err)
 	}
+	if created { // make the new file's directory entry durable too
+		if err := syncDir(filepath.Dir(l.path)); err != nil {
+			return Op{}, fmt.Errorf("oplog: append: %w", err)
+		}
+	}
 	l.last = op.HLC
 	return op, nil
 }
 
 // Ops returns every operation in the log, in HLC order.
 func (l *Log) Ops() ([]Op, error) {
-	ops, err := l.read()
+	ops, _, err := l.read()
 	if err != nil {
 		return nil, err
 	}
@@ -123,26 +141,36 @@ func (l *Log) Ops() ([]Op, error) {
 	return ops, nil
 }
 
-func (l *Log) read() ([]Op, error) {
+// read returns the operations in file order and the length of the file up
+// to the end of its last complete (newline-terminated) line.
+func (l *Log) read() ([]Op, int64, error) {
 	data, err := os.ReadFile(l.path)
 	if os.IsNotExist(err) {
-		return nil, nil
+		return nil, 0, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("oplog: %w", err)
+		return nil, 0, fmt.Errorf("oplog: %w", err)
 	}
+	data = data[:bytes.LastIndexByte(data, '\n')+1] // drop a torn final line
 	var ops []Op
-	sc := bufio.NewScanner(bytes.NewReader(data))
-	sc.Buffer(nil, len(data)+1)
-	for n := 1; sc.Scan(); n++ {
-		if len(bytes.TrimSpace(sc.Bytes())) == 0 {
+	for n, line := range bytes.SplitAfter(data, []byte{'\n'}) {
+		if len(bytes.TrimSpace(line)) == 0 {
 			continue
 		}
 		var op Op
-		if err := json.Unmarshal(sc.Bytes(), &op); err != nil {
-			return nil, fmt.Errorf("oplog: %s line %d: %w", l.path, n, err)
+		if err := json.Unmarshal(line, &op); err != nil {
+			return nil, 0, fmt.Errorf("oplog: %s line %d: %w", l.path, n+1, err)
 		}
 		ops = append(ops, op)
 	}
-	return ops, sc.Err()
+	return ops, int64(len(data)), nil
+}
+
+func syncDir(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return d.Sync()
 }
