@@ -117,3 +117,31 @@ func TestSnapshotsDoNotShareLinks(t *testing.T) {
 		t.Errorf("changing a snapshot changed the model: %v", out)
 	}
 }
+
+func TestLinkToAnItemCreatedLaterByHLCIsKept(t *testing.T) {
+	// With replication, a link can sort before the create of its target
+	// (or source): whether its ends exist is judged after the whole log.
+	m := rebuild(t,
+		at(t, 0)(item.CreateOp("A", report)),
+		at(t, 1)(item.LinkOp("A", "B", item.LinkReferences)),
+		at(t, 2)(item.CreateOp("B", report)),
+	)
+	want := []item.Link{{From: "A", To: "B", Type: item.LinkReferences}}
+	if out, _ := links(t, m, "A"); !sameLinks(out, want) {
+		t.Errorf("A LinksOut = %v, want %v", out, want)
+	}
+	if _, in := links(t, m, "B"); !sameLinks(in, want) {
+		t.Errorf("B LinksIn = %v, want %v", in, want)
+	}
+}
+
+func TestLinksWithAMissingEndAreIgnored(t *testing.T) {
+	m := rebuild(t,
+		at(t, 0)(item.CreateOp("A", report)),
+		at(t, 1)(item.LinkOp("A", "GHOST", item.LinkReferences)),
+		at(t, 2)(item.LinkOp("GHOST", "A", item.LinkReferences)),
+	)
+	if out, in := links(t, m, "A"); len(out) != 0 || len(in) != 0 {
+		t.Errorf("A LinksOut = %v, LinksIn = %v; want none (GHOST was never created)", out, in)
+	}
+}

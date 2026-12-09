@@ -297,8 +297,12 @@ func (ix *Index) Find(terms []string) ([]string, error) {
 // parseTerm turns a find term into an SQL condition on items, with its
 // arguments.
 func parseTerm(term string) (string, []any, error) {
-	if cond, args, ok, err := parseLinkTerm(term); ok {
-		return cond, args, err
+	if lt, ok, err := parseLinkTerm(term); ok {
+		if err != nil {
+			return "", nil, err
+		}
+		cond, args := lt.sql()
+		return cond, args, nil
 	}
 	const has = `EXISTS (SELECT 1 FROM item_tags t WHERE t.item = items.rowid AND `
 	if path, ok := strings.CutPrefix(strings.TrimSpace(term), tag.KeyTag+":"); ok {
@@ -316,52 +320,6 @@ func parseTerm(term string) (string, []any, error) {
 		return "", nil, fmt.Errorf("%w %q: use tag:%s for a tag, or key:value", ErrInvalidTerm, term, t)
 	}
 	return has + `t.tag = ?)`, []any{t}, nil
-}
-
-// Link term keys.
-const (
-	keyLinked     = "linked"
-	keyLinksTo    = "links-to"
-	keyLinkedFrom = "linked-from"
-)
-
-// parseLinkTerm parses a links-to:, linked-from: or linked: term; ok is
-// false for any other term.
-func parseLinkTerm(term string) (cond string, args []any, ok bool, err error) {
-	key, value, _ := strings.Cut(strings.TrimSpace(term), ":")
-	switch key {
-	case keyLinked, keyLinksTo, keyLinkedFrom:
-	default:
-		return "", nil, false, nil
-	}
-	id, typ, typed := strings.Cut(value, "/")
-	if id == "" {
-		return "", nil, true, fmt.Errorf("%w %q: %s: needs an item ID", ErrInvalidTerm, term, key)
-	}
-	if typed {
-		if typ, err = item.NormalizeLinkType(typ); err != nil {
-			return "", nil, true, fmt.Errorf("%w %q: %v", ErrInvalidTerm, term, err)
-		}
-	}
-	// One direction: this item is `self` and `other` is the given ID.
-	dir := func(self, other string) string {
-		c := `EXISTS (SELECT 1 FROM links l WHERE l.` + self + ` = items.id AND l.` + other + ` = ?`
-		args = append(args, id)
-		if typed {
-			c += ` AND l.type = ?`
-			args = append(args, typ)
-		}
-		return c + `)`
-	}
-	switch key {
-	case keyLinksTo:
-		cond = dir("src", "dst")
-	case keyLinkedFrom:
-		cond = dir("dst", "src")
-	default:
-		cond = `(` + dir("src", "dst") + ` OR ` + dir("dst", "src") + `)`
-	}
-	return cond, args, true, nil
 }
 
 // Tags lists every tag carried by at least one item, with its item count,

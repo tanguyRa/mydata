@@ -62,31 +62,40 @@ func NormalizeLinkType(typ string) (string, error) {
 	return t, nil
 }
 
-// applyLink applies an item.link or item.unlink: links are an add/remove
-// set keyed by (from, to, type), replayed in HLC order. Ops whose source or
-// target item does not exist are ignored.
+// applyLink applies an item.link or item.unlink to the model's link set:
+// an add/remove set keyed by (from, to, type), replayed in HLC order.
+// Whether both ends exist is decided once the whole log is replayed
+// (attachLinks), not at the op's HLC: with replication a link can reach a
+// device before, or sort before, the create of one of its items.
 func (m *Model) applyLink(op oplog.Op) error {
 	var b linkBody
 	if err := json.Unmarshal(op.Body, &b); err != nil {
 		return fmt.Errorf("item: decode %s of %s: %w", op.Kind, op.Item, err)
 	}
-	from, ok := m.items[op.Item]
-	if !ok {
-		return nil
-	}
-	to, ok := m.items[b.To]
-	if !ok {
-		return nil
-	}
 	l := Link{From: op.Item, To: b.To, Type: b.Type}
 	if op.Kind == KindLink {
-		from.out[l] = true
-		to.in[l] = true
+		m.links[l] = true
 	} else {
-		delete(from.out, l)
-		delete(to.in, l)
+		delete(m.links, l)
 	}
 	return nil
+}
+
+// attachLinks files every link of the replayed set under its source and
+// target items; links whose source or target does not exist are ignored.
+func (m *Model) attachLinks() {
+	for l := range m.links {
+		from, ok := m.items[l.From]
+		if !ok {
+			continue
+		}
+		to, ok := m.items[l.To]
+		if !ok {
+			continue
+		}
+		from.out[l] = true
+		to.in[l] = true
+	}
 }
 
 // sortedLinks lists a link set sorted by type, then by the other item's ID

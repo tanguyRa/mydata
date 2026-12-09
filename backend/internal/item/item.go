@@ -189,6 +189,7 @@ func UntagOp(id string, tags []string) (oplog.Op, error) {
 // Model is the set of items derived from an operation log.
 type Model struct {
 	items map[string]*entry
+	links map[Link]bool // the replayed link set, ends not yet checked
 }
 
 // entry is an item being rebuilt: its user tags and links are kept as sets.
@@ -199,16 +200,18 @@ type entry struct {
 }
 
 // Rebuild applies ops in HLC order (whatever their order in the slice).
-// Operations on items that were never created are ignored.
+// Operations on items that were never created are ignored; for links,
+// "never created" is judged after the whole log is replayed.
 func Rebuild(ops []oplog.Op) (*Model, error) {
 	sorted := append([]oplog.Op(nil), ops...)
 	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].HLC.Less(sorted[j].HLC) })
-	m := &Model{items: map[string]*entry{}}
+	m := &Model{items: map[string]*entry{}, links: map[Link]bool{}}
 	for _, op := range sorted {
 		if err := m.apply(op); err != nil {
 			return nil, err
 		}
 	}
+	m.attachLinks()
 	return m, nil
 }
 
