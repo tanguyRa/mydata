@@ -47,6 +47,9 @@ func TestScenarios(t *testing.T) {
 		name := strings.TrimSuffix(strings.TrimPrefix(filepath.ToSlash(sc.File), scenarioDir+"/"), filepath.Ext(sc.File))
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
+			if sc.Pending != "" {
+				t.Skipf("pending: %s", sc.Pending)
+			}
 			t.Logf("%s", sc.Name)
 			if err := harness.Run(context.Background(), sc, harness.Config{Binary: binary, Root: t.TempDir()}); err != nil {
 				t.Fatal(err)

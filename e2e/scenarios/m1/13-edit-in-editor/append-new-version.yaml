@@ -1,0 +1,42 @@
+name: edit with an editor that appends a line stores version 2 with the line
+description: >
+  Ticket M1-13, acceptance criterion 1 (user story 22). `edit <id>` writes
+  the current version to a temp file with the item's extension, runs
+  $EDITOR on it (as a shell command, the file appended as last argument)
+  and stores the changed file as a new version. --json prints the item as
+  put does: {id, versions, unchanged}. The fake editor fails unless the
+  file ends in .md.
+devices: [a]
+fixtures: fixtures
+env:
+  EDITOR: "sh ${workdir}/editors/append-line.sh .md"
+steps:
+  - args: [init]
+  - args: [--json, put, note.md]
+    capture: {id: id}
+  - name: edit appends a line and stores version 2
+    args: [--json, edit, "${id}"]
+    expect:
+      json: {id: "${id}", versions: 2, unchanged: false}
+  - name: the current version holds the appended line
+    args: [get, "${id}"]
+    expect:
+      stdout_file: note-edited.md
+  - name: version 1 is unchanged
+    args: [get, "${id}", --version, "1"]
+    expect:
+      stdout_file: note.md
+  - args: [--json, versions, "${id}"]
+    expect:
+      json_len: {versions: 2}
+  - name: diff shows the added line
+    args: [diff, "${id}"]
+    expect:
+      stdout_contains: ["+added by the editor\n"]
+  - name: in human mode a second edit prints the ID and stores version 3
+    args: [edit, "${id}"]
+    expect:
+      stdout: "${id}\n"
+  - args: [--json, show, "${id}"]
+    expect:
+      json: {versions: 3}

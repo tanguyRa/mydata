@@ -84,6 +84,7 @@ func commands() []command {
 		{name: "get", args: "<id> [--version <n>] [-o <path>]", summary: "write an item's content (current or given version) to stdout or a file", run: runGet},
 		{name: "show", args: "<id>", summary: "show an item's metadata", run: runShow},
 		{name: "rename", args: "<id> <name>", summary: "change an item's display name", run: runRename},
+		{name: "edit", args: "<id> [--force]", summary: "edit an item's current version in $VISUAL / $EDITOR and store the result as a new version", run: runEdit},
 		{name: "versions", args: "<id>", summary: "list an item's versions", run: runVersions},
 		{name: "diff", args: "<id> [<v1> [<v2>]]", summary: "line diff of two versions (default: previous vs current)", run: runDiff},
 		{name: "tag", args: "<id> <tag>...", summary: "add tags to an item (work/clientA, client:acme)", run: runTag},

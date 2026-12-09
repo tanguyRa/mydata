@@ -1,0 +1,45 @@
+name: edit errors
+description: >
+  Ticket M1-13: edit needs a store, an existing item, exactly one ID and an
+  editor ($VISUAL or $EDITOR; neither set fails with no_editor).
+devices: [a]
+fixtures: fixtures
+env:
+  EDITOR: "sh ${workdir}/editors/append-line.sh .md"
+steps:
+  - name: edit needs a store
+    args: [--json, edit, 01ARZ3NDEKTSV4RRFFQ69G5FAV]
+    expect:
+      exit: nonzero
+      json: {error.code: not_initialised}
+  - args: [init]
+  - name: unknown ID
+    args: [--json, edit, 01ARZ3NDEKTSV4RRFFQ69G5FAV]
+    expect:
+      exit: nonzero
+      json: {error.code: not_found}
+  - name: edit needs an ID
+    args: [--json, edit]
+    expect:
+      exit: 2
+      json: {error.code: usage}
+  - args: [--json, put, note.md]
+    capture: {id: id}
+  - name: edit takes one ID
+    args: [--json, edit, "${id}", "${id}"]
+    expect:
+      exit: 2
+      json: {error.code: usage}
+  - name: no editor configured
+    args: [--json, edit, "${id}"]
+    env: {EDITOR: ""}
+    expect:
+      exit: nonzero
+      json: {error.code: no_editor}
+  - args: [--json, show, "${id}"]
+    expect:
+      json: {versions: 1}
+  - name: help lists edit
+    args: [help]
+    expect:
+      stdout_regex: ['(?m)^\s+edit <id>']

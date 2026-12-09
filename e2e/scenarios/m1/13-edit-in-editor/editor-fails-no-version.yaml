@@ -1,0 +1,28 @@
+name: edit with an editor that exits 1 stores no version and fails
+description: >
+  Ticket M1-13, acceptance criterion 3. A non-zero editor exit discards the
+  edit (even though the file changed) with error code editor_failed.
+devices: [a]
+fixtures: fixtures
+env:
+  EDITOR: "sh ${workdir}/editors/fail.sh .md"
+steps:
+  - args: [init]
+  - args: [--json, put, note.md]
+    capture: {id: id}
+  - args: [--json, edit, "${id}"]
+    expect:
+      exit: nonzero
+      json: {error.code: editor_failed}
+  - name: human mode explains on stderr
+    args: [edit, "${id}"]
+    expect:
+      exit: nonzero
+      stdout: ""
+      stderr_regex: ['(?i)editor']
+  - args: [--json, show, "${id}"]
+    expect:
+      json: {versions: 1}
+  - args: [get, "${id}"]
+    expect:
+      stdout_file: note.md

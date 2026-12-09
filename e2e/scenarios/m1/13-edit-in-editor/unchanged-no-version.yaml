@@ -1,0 +1,22 @@
+name: edit with an editor that changes nothing stores no version and exits 0
+description: >
+  Ticket M1-13, acceptance criterion 2. An unchanged file adds no version;
+  --json says unchanged, human mode says so on stderr.
+devices: [a]
+fixtures: fixtures
+env:
+  EDITOR: "sh ${workdir}/editors/no-change.sh .md"
+steps:
+  - args: [init]
+  - args: [--json, put, note.md]
+    capture: {id: id}
+  - args: [--json, edit, "${id}"]
+    expect:
+      json: {id: "${id}", versions: 1, unchanged: true}
+  - name: human mode says nothing changed
+    args: [edit, "${id}"]
+    expect:
+      stderr_regex: ['(?i)unchanged|no change']
+  - args: [--json, show, "${id}"]
+    expect:
+      json: {versions: 1}

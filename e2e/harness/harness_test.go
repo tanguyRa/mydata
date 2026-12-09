@@ -342,6 +342,42 @@ steps:
 	}
 }
 
+func TestHarnessHidesInheritedEditorEnv(t *testing.T) {
+	t.Setenv("EDITOR", "leaked")
+	t.Setenv("VISUAL", "leaked")
+	err := runYAML(t, `
+name: clean editor env
+devices: [a]
+steps:
+  - args: [getenv, EDITOR]
+    expect: {exit: 1, stdout: ""}
+  - args: [getenv, VISUAL]
+    expect: {exit: 1, stdout: ""}
+  - args: [getenv, VISUAL]
+    env: {VISUAL: given}
+    expect: {stdout: "given\n"}
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPendingIsLoaded(t *testing.T) {
+	sc, err := loadYAML(t, `
+name: waits for another ticket
+pending: needs M1-08
+devices: [a]
+steps:
+  - args: [x]
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sc.Pending != "needs M1-08" {
+		t.Fatalf("Pending = %q, want %q", sc.Pending, "needs M1-08")
+	}
+}
+
 func TestLoadValidation(t *testing.T) {
 	cases := []struct {
 		name, src, want string

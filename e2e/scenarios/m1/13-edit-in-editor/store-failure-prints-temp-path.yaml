@@ -1,0 +1,26 @@
+name: when the edit cannot be stored, edit fails and prints the temp file's path
+description: >
+  Ticket M1-13, "What to build": if storing fails, the temp file path is
+  printed so the edit isn't lost. The temp file is created in $TMPDIR; the
+  fake editor replaces it with a directory, so it cannot be read back.
+devices: [a]
+fixtures: fixtures
+env:
+  TMPDIR: "${workdir}/edit-tmp"
+  EDITOR: "sh ${workdir}/editors/to-directory.sh .md"
+steps:
+  - args: [init]
+  - args: [--json, put, note.md]
+    capture: {id: id}
+  - args: [--json, edit, "${id}"]
+    expect:
+      exit: nonzero
+      json_regex: {error.message: '/\S+\.md\b'}
+  - name: human mode prints the path on stderr
+    args: [edit, "${id}"]
+    expect:
+      exit: nonzero
+      stderr_contains: ["${workdir}/edit-tmp/"]
+  - args: [--json, show, "${id}"]
+    expect:
+      json: {versions: 1}

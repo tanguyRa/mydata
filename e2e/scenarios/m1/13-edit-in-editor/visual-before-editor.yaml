@@ -1,0 +1,19 @@
+name: edit runs $VISUAL in preference to $EDITOR
+description: >
+  Ticket M1-13, "What to build": runs $VISUAL / $EDITOR. VISUAL wins when
+  both are set; EDITOR here would fail.
+devices: [a]
+fixtures: fixtures
+env:
+  VISUAL: "sh ${workdir}/editors/append-line.sh .md"
+  EDITOR: "sh ${workdir}/editors/fail.sh .md"
+steps:
+  - args: [init]
+  - args: [--json, put, note.md]
+    capture: {id: id}
+  - args: [--json, edit, "${id}"]
+    expect:
+      json: {id: "${id}", versions: 2}
+  - args: [get, "${id}"]
+    expect:
+      stdout_file: note-edited.md
