@@ -22,8 +22,11 @@ type itemResult struct {
 	Size        int64  `json:"size"`
 	ContentType string `json:"content_type"`
 	EventDate   string `json:"event_date"`
-	CreatedAt   string `json:"created_at"`
-	Versions    int    `json:"versions"`
+	// EventDateSource is where EventDate comes from: override, mtime or
+	// ingested.
+	EventDateSource string `json:"event_date_source"`
+	CreatedAt       string `json:"created_at"`
+	Versions        int    `json:"versions"`
 	// Tags are the user tags; SystemTags those derived on put.
 	Tags       []string `json:"tags"`
 	SystemTags []string `json:"system_tags"`
@@ -33,16 +36,17 @@ type itemResult struct {
 
 func newItemResult(it item.Item) itemResult {
 	return itemResult{
-		ID:          it.ID,
-		Name:        it.Name,
-		Size:        it.Current().Size,
-		ContentType: it.ContentType,
-		EventDate:   it.EventDate.UTC().Format(time.RFC3339),
-		CreatedAt:   it.Created.UTC().Format(time.RFC3339),
-		Versions:    len(it.Versions),
-		Tags:        nonNil(it.Tags),
-		SystemTags:  nonNil(it.SystemTags),
-		Chunks:      len(it.Current().Chunks),
+		ID:              it.ID,
+		Name:            it.Name,
+		Size:            it.Current().Size,
+		ContentType:     it.ContentType,
+		EventDate:       it.EventDate.UTC().Format(time.RFC3339),
+		EventDateSource: it.EventDateSource,
+		CreatedAt:       it.Created.UTC().Format(time.RFC3339),
+		Versions:        len(it.Versions),
+		Tags:            nonNil(it.Tags),
+		SystemTags:      nonNil(it.SystemTags),
+		Chunks:          len(it.Current().Chunks),
 	}
 }
 
@@ -59,7 +63,7 @@ func (r itemResult) human(w io.Writer) {
 	fmt.Fprintf(w, "Name:         %s\n", r.Name)
 	fmt.Fprintf(w, "Size:         %d bytes\n", r.Size)
 	fmt.Fprintf(w, "Content type: %s\n", r.ContentType)
-	fmt.Fprintf(w, "Event date:   %s\n", r.EventDate)
+	fmt.Fprintf(w, "Event date:   %s (%s)\n", r.EventDate, r.EventDateSource)
 	fmt.Fprintf(w, "Created:      %s\n", r.CreatedAt)
 	fmt.Fprintf(w, "Versions:     %d\n", r.Versions)
 	fmt.Fprintf(w, "Tags:         %s\n", strings.Join(r.Tags, " "))

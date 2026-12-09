@@ -6,6 +6,8 @@
 //   - item.create: a new item with its first version
 //   - item.rename: a new display name (last writer, by HLC, wins)
 //   - item.tag / item.untag: add or remove user tags (an add/remove set)
+//   - item.set_date: set or clear the user's event date override (last
+//     writer, by HLC, wins; clearing restores the date from item.create)
 //
 // Operation bodies are JSON (createBody, renameBody, tagsBody); chunk IDs
 // are hex. System tags travel in item.create: they are derived once, on put.
@@ -117,8 +119,10 @@ type createBody struct {
 	Name        string    `json:"name"`
 	ContentType string    `json:"content_type"`
 	EventDate   time.Time `json:"event_date"`
-	Version     Version   `json:"version"`
-	SystemTags  []string  `json:"system_tags,omitempty"`
+	// EventDateSource is absent from logs written before M1-05: mtime.
+	EventDateSource string   `json:"event_date_source,omitempty"`
+	Version         Version  `json:"version"`
+	SystemTags      []string `json:"system_tags,omitempty"`
 }
 
 type tagsBody struct {
@@ -139,7 +143,7 @@ func newOp(kind, id string, body any) (oplog.Op, error) {
 
 // CreateOp returns the operation creating item id; the log stamps its HLC.
 func CreateOp(id string, c Create) (oplog.Op, error) {
-	return newOp(KindCreate, id, createBody{Name: c.Name, ContentType: c.ContentType, EventDate: c.EventDate.UTC(), Version: c.Version, SystemTags: c.SystemTags})
+	return newOp(KindCreate, id, createBody{Name: c.Name, ContentType: c.ContentType, EventDate: c.EventDate.UTC(), EventDateSource: c.EventDateSource, Version: c.Version, SystemTags: c.SystemTags})
 }
 
 // RenameOp returns the operation renaming item id.
@@ -163,10 +167,14 @@ type Model struct {
 	items map[string]*entry
 }
 
-// entry is an item being rebuilt: its user tags are kept as a set.
+// entry is an item being rebuilt: its user tags are kept as a set, and
+// the event date it was created with is kept to be restored when an
+// override is cleared.
 type entry struct {
 	Item
-	tags map[string]bool
+	tags       map[string]bool
+	baseDate   time.Time
+	baseSource string
 }
 
 // Rebuild applies ops in HLC order (whatever their order in the slice).
@@ -193,15 +201,20 @@ func (m *Model) apply(op oplog.Op) error {
 		if err := json.Unmarshal(op.Body, &b); err != nil {
 			return fmt.Errorf("item: decode %s of %s: %w", op.Kind, op.Item, err)
 		}
+		source := b.EventDateSource
+		if source == "" {
+			source = DateSourceMtime
+		}
 		m.items[op.Item] = &entry{Item: Item{
-			ID:          op.Item,
-			Name:        b.Name,
-			ContentType: b.ContentType,
-			EventDate:   b.EventDate,
-			Created:     op.HLC.Time(),
-			Versions:    []Version{b.Version},
-			SystemTags:  b.SystemTags,
-		}, tags: map[string]bool{}}
+			ID:              op.Item,
+			Name:            b.Name,
+			ContentType:     b.ContentType,
+			EventDate:       b.EventDate,
+			EventDateSource: source,
+			Created:         op.HLC.Time(),
+			Versions:        []Version{b.Version},
+			SystemTags:      b.SystemTags,
+		}, tags: map[string]bool{}, baseDate: b.EventDate, baseSource: source}
 	case KindRename:
 		it, ok := m.items[op.Item]
 		if !ok {
@@ -228,6 +241,16 @@ func (m *Model) apply(op oplog.Op) error {
 				delete(it.tags, t)
 			}
 		}
+	case KindSetDate:
+		it, ok := m.items[op.Item]
+		if !ok {
+			return nil
+		}
+		var b setDateBody
+		if err := json.Unmarshal(op.Body, &b); err != nil {
+			return fmt.Errorf("item: decode %s of %s: %w", op.Kind, op.Item, err)
+		}
+		it.applySetDate(b)
 	}
 	return nil
 }

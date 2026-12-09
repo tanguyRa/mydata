@@ -33,7 +33,7 @@ func ids(items []item.Item) []string {
 
 func findIDs(t *testing.T, s *store.Store, terms ...string) []string {
 	t.Helper()
-	items, err := s.Find(terms)
+	items, err := s.Query(strings.Join(terms, " "))
 	if err != nil {
 		t.Fatalf("Find(%q): %v", terms, err)
 	}
@@ -166,11 +166,11 @@ func TestFindSeesEveryChange(t *testing.T) {
 	if _, err := s.Rename(b.ID, "Invoice"); err != nil {
 		t.Fatal(err)
 	}
-	items, err := s.Find([]string{"tag:work"})
+	items, err := s.Query("tag:work")
 	if err != nil || len(items) != 1 || items[0].Name != "Invoice" || !slices.Equal(items[0].Tags, []string{"work"}) {
 		t.Errorf("Find returned %+v, %v; want the renamed item with its tags", items, err)
 	}
-	if _, err := s.Find([]string{"work"}); !errors.Is(err, index.ErrInvalidTerm) {
+	if _, err := s.Query("work"); !errors.Is(err, index.ErrInvalidTerm) {
 		t.Errorf("Find(work) err = %v, want ErrInvalidTerm", err)
 	}
 }

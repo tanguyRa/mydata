@@ -243,17 +243,20 @@ func (s *Store) Put(r io.Reader, in PutInput) (item.Item, error) {
 		return item.Item{}, err
 	}
 	now := s.now()
-	eventDate := in.ModTime
+	eventDate, dateSource := in.ModTime, item.DateSourceMtime
 	if eventDate.IsZero() {
-		eventDate = now
+		eventDate, dateSource = now, item.DateSourceIngested
 	}
 	id := item.NewID(now)
 	op, err := item.CreateOp(id, item.Create{
 		Name:        in.Name,
 		ContentType: contentType,
 		EventDate:   eventDate,
-		Version:     item.Version{Chunks: ids, Size: cr.n},
-		SystemTags:  tag.System(fileName, contentType, in.Source),
+		// The event date precedence (PRD): override, source-specific dates
+		// (later tickets), mtime, ingestion time.
+		EventDateSource: dateSource,
+		Version:         item.Version{Chunks: ids, Size: cr.n},
+		SystemTags:      tag.System(fileName, contentType, in.Source),
 	})
 	if err != nil {
 		return item.Item{}, err
@@ -319,17 +322,7 @@ func (s *Store) Get(id string, w io.Writer) error {
 
 // Rename changes the display name of item id and returns the item.
 func (s *Store) Rename(id, name string) (item.Item, error) {
-	if _, err := s.Item(id); err != nil {
-		return item.Item{}, err
-	}
-	op, err := item.RenameOp(id, name)
-	if err != nil {
-		return item.Item{}, err
-	}
-	if _, err := s.log.Append(op); err != nil {
-		return item.Item{}, err
-	}
-	return s.Item(id)
+	return s.appendItemOp(id, func() (oplog.Op, error) { return item.RenameOp(id, name) })
 }
 
 // Tag adds user tags to item id and returns the item. Tags are normalised
@@ -376,26 +369,6 @@ func (s *Store) changeTags(id string, raw []string, newOp func(string, []string)
 	return s.Item(id)
 }
 
-// Find returns the items matching every term (see package index), sorted
-// by ID. A term it cannot parse is an error wrapping index.ErrInvalidTerm.
-func (s *Store) Find(terms []string) ([]item.Item, error) {
-	var items []item.Item
-	err := s.withIndex(func(ix *index.Index, m *item.Model) error {
-		ids, err := ix.Find(terms)
-		if err != nil {
-			return err
-		}
-		items = make([]item.Item, 0, len(ids))
-		for _, id := range ids {
-			if it, ok := m.Item(id); ok {
-				items = append(items, it)
-			}
-		}
-		return nil
-	})
-	return items, err
-}
-
 // Tags lists every tag carried by at least one item, with its item count,
 // sorted by tag.
 func (s *Store) Tags() ([]index.TagCount, error) {
@@ -412,7 +385,7 @@ func (s *Store) Tags() ([]index.TagCount, error) {
 // model's op kinds, the system tags). Bump it when that changes: a binary
 // that derives differently then rebuilds an index another one wrote at the
 // same log position (an older binary skips op kinds it does not know).
-const indexDerivation = "d1"
+const indexDerivation = "d2"
 
 // withIndex opens the index, brings it up to date with the operation log
 // and calls f with it and the item model it reflects.

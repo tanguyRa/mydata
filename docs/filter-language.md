@@ -1,0 +1,82 @@
+# Filter language
+
+The filter language selects items by tags, system tags and event date. It is
+what `mydata find` takes (its arguments are joined with single spaces and
+read as one filter), and what saved filters, `pin`, `archive` and the web UI
+will take. The parser is package `backend/internal/query`; the index
+(`backend/internal/index`) runs the parsed tree.
+
+```
+mydata find tag:x type:pdf -tag:paid 'date:>2024-03'
+mydata find '(tag:a or tag:b) -tag:c'
+```
+
+## Grammar
+
+```
+filter   = and
+and      = or { or }                      (* side by side: AND *)
+or       = unary { "or" unary }
+unary    = "-" unary | primary            (* negation *)
+primary  = "(" and ")" | term
+term     = key ":" value                  (* key:value term *)
+         | word                           (* full-text word *)
+         | quoted                         (* full-text phrase *)
+value    = quoted | bare
+quoted   = '"' { any character but '"' } '"'
+bare     = 1*{ any character but space, "(", ")", '"' }
+key      = 1*{ any character but space, ":", "(", ")", '"' }
+word     = bare without ":"
+```
+
+- Terms side by side are ANDed.
+- `or` binds tighter than the implicit AND, as in Gmail:
+  `tag:c tag:a or tag:b` means `tag:c (tag:a or tag:b)`. Use parentheses to
+  group otherwise: `(tag:a tag:b) or tag:c`.
+- `-` negates the term or group right after it (no space): `-tag:paid`,
+  `-(tag:a or tag:b)`.
+- `or` is a keyword only as a whole unquoted word; `tag:or` and `orange` are
+  ordinary terms.
+- A value may be double-quoted, to hold spaces or parentheses; the quotes are
+  not part of it: `client:"acme(old)"`. A closing quote must be followed by a
+  space, `)` or the end.
+- A parenthesis or a quote inside an unquoted word is an error: quote the
+  value instead (`tag:(oops` fails at position 4).
+
+## Terms
+
+| Term | Matches |
+| --- | --- |
+| `tag:<path>` | a user or system tag equal to `<path>` or below it: `tag:work` matches `work` and `work/clientA`, not `workshop` |
+| `<key>:<value>` | the exact `key:value` tag, user or system: `client:acme`, `type:pdf`, `ext:md`, `source:cli` |
+| `date:<range>` | the item's event date (below) |
+| `word`, `"a phrase"` | full-text terms: parsed, but not run yet (an `invalid_term` error until full-text search lands) |
+
+Values are normalised like tags (surrounding `/` and whitespace removed) and
+matched case-sensitively.
+
+## Dates
+
+`date:` filters on the item's **event date** (the date the item is about:
+user override, then source-specific dates, then import mtime, then ingestion
+time). Periods are UTC calendar years, months or days: `YYYY`, `YYYY-MM`,
+`YYYY-MM-DD`.
+
+| Form | Matches event dates |
+| --- | --- |
+| `date:2024`, `date:2024-03`, `date:2024-03-15` | within that period |
+| `date:>2024-03` | after the period (from 2024-04-01) |
+| `date:>=2024-03` | from the start of the period |
+| `date:<2020` | before the period (up to 2019-12-31 23:59:59) |
+| `date:<=2024` | up to the end of the period |
+| `date:2024-01..2024-06` | from the start of the first period to the end of the last (both bounds inclusive) |
+
+Quote the term in a shell, `>` and `<` being redirections: `'date:>2024-03'`.
+
+## Errors
+
+A filter that does not parse fails with `error.code` `bad_filter` and
+`error.position`, the 0-based byte offset in the filter (arguments joined
+with single spaces) where parsing failed. A term that parses but cannot be
+run (an invalid tag such as `tag:/`, or a full-text term for now) fails with
+`invalid_term`.

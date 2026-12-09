@@ -3,11 +3,15 @@
 // and always rebuildable from the item model: deleting its directory loses
 // nothing.
 //
-// Find terms (ANDed):
+// Queries run a parsed filter (package query) as one SQL statement. Terms:
 //   - tag:<path>   matches a tag equal to <path> or below it (`tag:work`
 //     matches `work` and `work/clientA`, not `workshop`)
 //   - <key>:<value> matches that exact key:value tag, user or system
 //     (`client:acme`, `type:markdown`, `ext:pdf`)
+//   - date: matches the event date (items.event_date) in a range
+//
+// Keys with their own meaning are dispatched through termConditions;
+// full-text terms are not run yet (ErrInvalidTerm).
 //
 // Terms are normalised like tags (package tag) and matched literally and
 // case-sensitively.
@@ -18,6 +22,7 @@
 //
 //	meta(key, value)             schema version, log position of the content
 //	items(rowid, id, name, content_type, size, event_date, created)
+//	                             indexed on event_date for date: ranges
 //	item_tags(tag, item, system) one row per tag an item carries
 //
 // items keeps an integer rowid so a full-text table can later use it as an
@@ -36,18 +41,18 @@ import (
 	"strings"
 
 	"github.com/tanguy/mydata/backend/internal/item"
-	"github.com/tanguy/mydata/backend/internal/tag"
+	"github.com/tanguy/mydata/backend/internal/query"
 
 	_ "modernc.org/sqlite" // registers the "sqlite" database/sql driver
 )
 
 // schemaVersion is bumped whenever the schema changes; the index is then
 // rebuilt rather than migrated.
-const schemaVersion = "1"
+const schemaVersion = "2"
 
 const fileName = "index.db"
 
-// ErrInvalidTerm is returned by Find for a term it cannot parse.
+// ErrInvalidTerm is returned by Query and Find for a term they cannot run.
 var ErrInvalidTerm = errors.New("invalid find term")
 
 // TagCount is one tag and the number of items carrying it.
@@ -83,6 +88,7 @@ CREATE TABLE item_tags (
 	PRIMARY KEY (tag, item)
 ) WITHOUT ROWID;
 CREATE INDEX item_tags_item ON item_tags(item);
+CREATE INDEX items_event_date ON items(event_date);
 `
 
 // Open opens the index stored in dir, creating dir and an empty index if
@@ -235,61 +241,20 @@ func (ix *Index) ReplaceAt(items []item.Item, position string) error {
 // compares it with the log's to tell whether the index is up to date.
 func (ix *Index) Position() (string, error) { return ix.meta("position") }
 
-// Find returns the IDs of the items matching every term, sorted.
+// Find returns the IDs of the items matching every term, sorted: each
+// term is one `key:value` term of the filter language (Query); a term
+// without a key is an error wrapping ErrInvalidTerm.
 func (ix *Index) Find(terms []string) ([]string, error) {
-	var where []string
-	var args []any
+	and := make(query.And, 0, len(terms))
 	for _, term := range terms {
-		cond, a, err := parseTerm(term)
-		if err != nil {
-			return nil, err
+		k, v, ok := strings.Cut(strings.TrimSpace(term), ":")
+		if !ok {
+			and = append(and, query.Text{Value: term})
+			continue
 		}
-		where = append(where, cond)
-		args = append(args, a...)
+		and = append(and, query.Term{Key: k, Value: v})
 	}
-	q := `SELECT id FROM items`
-	if len(where) > 0 {
-		q += ` WHERE ` + strings.Join(where, ` AND `)
-	}
-	q += ` ORDER BY id`
-	rows, err := ix.db.Query(q, args...)
-	if err != nil {
-		return nil, fmt.Errorf("index: find: %w", err)
-	}
-	defer rows.Close()
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, fmt.Errorf("index: find: %w", err)
-		}
-		ids = append(ids, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("index: find: %w", err)
-	}
-	return ids, nil
-}
-
-// parseTerm turns a find term into an SQL condition on items, with its
-// arguments.
-func parseTerm(term string) (string, []any, error) {
-	const has = `EXISTS (SELECT 1 FROM item_tags t WHERE t.item = items.rowid AND `
-	if path, ok := strings.CutPrefix(strings.TrimSpace(term), tag.KeyTag+":"); ok {
-		p, err := tag.Normalize(path)
-		if err != nil {
-			return "", nil, fmt.Errorf("%w %q: %v", ErrInvalidTerm, term, err)
-		}
-		return has + `(t.tag = ? OR (t.tag >= ? AND t.tag < ?)))`, []any{p, p + "/", p + "0"}, nil
-	}
-	t, err := tag.Normalize(term)
-	if err != nil {
-		return "", nil, fmt.Errorf("%w %q: %v", ErrInvalidTerm, term, err)
-	}
-	if !strings.Contains(t, ":") {
-		return "", nil, fmt.Errorf("%w %q: use tag:%s for a tag, or key:value", ErrInvalidTerm, term, t)
-	}
-	return has + `t.tag = ?)`, []any{t}, nil
+	return ix.Query(and)
 }
 
 // Tags lists every tag carried by at least one item, with its item count,

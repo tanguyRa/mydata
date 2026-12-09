@@ -1,7 +1,6 @@
 package item
 
 import (
-	"errors"
 	"time"
 
 	"github.com/tanguy/mydata/backend/internal/oplog"
@@ -20,13 +19,30 @@ const (
 // by HLC, wins).
 const KindSetDate = "item.set_date"
 
-// SetDateOp returns the operation overriding item id's event date with d.
+// SetDate// setDateBody is the body of item.set_date; a nil Date clears the
+// override.
+type setDateBody struct {
+	Date *time.Time `json:"date"`
+}
+
+// SetDateOp returns the operation overriding item id's event date with d
+// (kept in UTC).
 func SetDateOp(id string, d time.Time) (oplog.Op, error) {
-	return oplog.Op{}, errors.New("item: SetDateOp not implemented") // TODO(M1-05)
+	u := d.UTC()
+	return newOp(KindSetDate, id, setDateBody{Date: &u})
 }
 
 // ClearDateOp returns the operation dropping item id's event date
 // override, so its event date is the one it had before any override.
 func ClearDateOp(id string) (oplog.Op, error) {
-	return oplog.Op{}, errors.New("item: ClearDateOp not implemented") // TODO(M1-05)
+	return newOp(KindSetDate, id, setDateBody{})
+}
+
+// applySetDate applies an item.set_date body to e.
+func (e *entry) applySetDate(b setDateBody) {
+	if b.Date == nil {
+		e.EventDate, e.EventDateSource = e.baseDate, e.baseSource
+		return
+	}
+	e.EventDate, e.EventDateSource = b.Date.UTC(), DateSourceOverride
 }
