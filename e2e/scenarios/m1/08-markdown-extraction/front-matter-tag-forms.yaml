@@ -1,0 +1,35 @@
+name: front matter tags as a list, a string or a block list
+description: >
+  Ticket M1-08. `tags:` is a list (`[a, b]`), a string (`solo`, or
+  comma-separated) or a YAML block list; hashtags may be hierarchical
+  (#work/clientA, which also matches tag:work).
+devices: [a]
+generate:
+  - path: flow.md
+    content: "---\ntags: [a, b/c]\n---\nbody\n"
+  - path: string.md
+    content: "---\ntags: solo\n---\nbody\n"
+  - path: block.md
+    content: "---\ntags:\n  - x\n  - y/z\n---\nbody\n"
+  - path: hier.md
+    content: "Call about #work/clientA today.\n"
+steps:
+  - args: [init]
+  - args: [--json, put, flow.md]
+    expect:
+      json: {derived_tags: [a, b/c]}
+  - args: [--json, put, string.md]
+    expect:
+      json: {derived_tags: [solo]}
+  - args: [--json, put, block.md]
+    expect:
+      json: {derived_tags: [x, y/z]}
+  - args: [--json, put, hier.md]
+    capture: {hier: id}
+    expect:
+      json: {derived_tags: [work/clientA]}
+  - name: a hierarchical hashtag matches its parent
+    args: [--json, find, tag:work]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${hier}"}]}

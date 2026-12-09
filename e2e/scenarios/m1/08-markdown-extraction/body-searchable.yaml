@@ -1,0 +1,51 @@
+name: the body is searchable, front matter keys are not
+description: >
+  Ticket M1-08, acceptance criterion 4. The Markdown body is full-text
+  indexed (M1-07); front matter keys are not matched as body text. Other
+  scalar front matter keys (decision): their value is searchable, and a
+  value that makes a valid tag also gives a derived `key:value` tag.
+devices: [a]
+generate:
+  - path: note.md
+    content: |
+      ---
+      author: alice
+      title: Quarterly plan
+      tags: [planning]
+      ---
+      The body mentions zeppelins and the "budget review".
+steps:
+  - args: [init]
+  - args: [--json, put, note.md]
+    capture: {id: id}
+    expect:
+      json: {derived_tags: ["author:alice", planning]}
+  - name: a body word matches
+    args: [--json, find, zeppelins]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${id}"}]}
+      json_regex: {0.snippet: '(?i)zeppelins'}
+  - name: a body phrase matches
+    args: [--json, find, '"budget review"']
+    expect:
+      json_len: {.: 1}
+  - name: front matter keys are not body text
+    args: [--json, find, author]
+    expect:
+      json_len: {.: 0}
+  - args: [--json, find, title]
+    expect:
+      json_len: {.: 0}
+  - args: [--json, find, tags]
+    expect:
+      json_len: {.: 0}
+  - name: a front matter value is searchable
+    args: [--json, find, quarterly]
+    expect:
+      json_len: {.: 1}
+  - name: a scalar key with a tag-like value is a key:value tag
+    args: [--json, find, "author:alice"]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${id}"}]}

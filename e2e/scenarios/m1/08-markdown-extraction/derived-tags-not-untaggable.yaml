@@ -1,0 +1,34 @@
+name: derived tags cannot be untagged, user tags stay apart
+description: >
+  Ticket M1-08. Derived tags are their own kind: `untag` of a tag the item
+  only carries because its content declares it fails with derived_tag
+  (edit the content instead). A user tag of the same name is a separate
+  user tag: untag removes it and the derived one stays.
+devices: [a]
+generate:
+  - path: idea.md
+    content: "Try the new recipe #idea\n"
+steps:
+  - args: [init]
+  - args: [--json, put, idea.md]
+    capture: {id: id}
+  - name: untag of a derived tag is refused
+    args: [--json, untag, "${id}", idea]
+    expect:
+      exit: nonzero
+      json: {error.code: derived_tag}
+  - args: [--json, find, tag:idea]
+    expect:
+      json_len: {.: 1}
+  - name: the same tag added by the user is a user tag
+    args: [--json, tag, "${id}", idea]
+    expect:
+      json: {tags: [idea], derived_tags: [idea]}
+  - name: untag removes the user tag only
+    args: [--json, untag, "${id}", idea]
+    expect:
+      json: {tags: [], derived_tags: [idea]}
+  - args: [--json, find, tag:idea]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${id}"}]}

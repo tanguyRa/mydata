@@ -18,6 +18,7 @@ package extract
 import (
 	"mime"
 	"strings"
+	"time"
 	"unicode/utf16"
 	"unicode/utf8"
 )
@@ -102,4 +103,27 @@ func windows1252(b []byte) string {
 		}
 	}
 	return sb.String()
+}
+
+// Content is what an extractor derives from an item's content: its
+// searchable text and, for types that carry them (Markdown), the tags and
+// event date the content declares.
+type Content struct {
+	// Text is the searchable text (valid UTF-8).
+	Text string
+	// Tags are the derived tags (normalised, sorted, no duplicates): they
+	// are recomputed from each version's content, kept apart from user and
+	// system tags, and cannot be untagged.
+	Tags []string
+	// Date is the event date the content declares (Markdown front matter
+	// `date:`), zero when it declares none.
+	Date time.Time
+}
+
+// Extract derives the Content of content of the given content type, and
+// false when that type has no extractor or content is larger than MaxSize.
+//
+// TODO(M1-08): stub; the Markdown extractor is not written yet.
+func Extract(contentType string, content []byte) (Content, bool) {
+	return Content{}, false
 }

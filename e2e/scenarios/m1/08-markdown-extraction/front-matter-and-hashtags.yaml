@@ -1,0 +1,75 @@
+name: front matter tags and date, and body hashtags, organise a note
+description: >
+  Ticket M1-08, acceptance criterion 1 (user stories 16, 18). A note with
+  front matter `tags: [project/alpha]`, `date: 2023-04-05` and the body
+  hashtag #idea: `find tag:project`, `find tag:idea` and
+  `find date:2023-04` match it. The tags are derived tags, listed apart
+  from user tags; the front matter date beats the file's mtime.
+devices: [a]
+generate:
+  - path: alpha.md
+    mtime: "2019-05-01T12:00:00Z"
+    content: |
+      ---
+      tags: [project/alpha]
+      date: 2023-04-05
+      ---
+      # Alpha
+
+      A thought worth keeping #idea
+  - path: other.md
+    mtime: "2023-04-20T12:00:00Z"
+    content: "# Other\n\nNothing tagged here.\n"
+steps:
+  - args: [init]
+  - args: [--json, put, alpha.md]
+    capture: {id: id}
+    expect:
+      json:
+        tags: []
+        derived_tags: [idea, project/alpha]
+        event_date: "2023-04-05T00:00:00Z"
+        event_date_source: content
+  - args: [--json, put, other.md]
+    capture: {other: id}
+
+  - name: find tag:project matches the front matter tag
+    args: [--json, find, tag:project]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${id}"}]}
+  - name: find tag:idea matches the body hashtag
+    args: [--json, find, tag:idea]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${id}"}]}
+  - name: find date:2023-04 matches the front matter date (other.md by its mtime)
+    args: [--json, find, date:2023-04]
+    expect:
+      json_len: {.: 2}
+      json_contains: {.: [{id: "${id}"}, {id: "${other}"}]}
+  - name: the mtime no longer dates the note
+    args: [--json, find, date:2019]
+    expect:
+      json_len: {.: 0}
+
+  - name: show lists derived tags apart from user tags
+    args: [--json, show, "${id}"]
+    expect:
+      json:
+        tags: []
+        derived_tags: [idea, project/alpha]
+        system_tags: ["ext:md", "source:cli", "type:markdown"]
+  - name: human show has its own line for derived tags
+    args: [show, "${id}"]
+    expect:
+      stdout_regex:
+        - '(?m)^Derived tags:\s+idea project/alpha$'
+        - '(?m)^Event date:\s+2023-04-05T00:00:00Z \(content\)$'
+  - name: tags lists derived tags with their counts
+    args: [--json, tags]
+    expect:
+      json_contains:
+        .:
+          - {tag: idea, count: 1, system: false}
+          - {tag: project/alpha, count: 1, system: false}

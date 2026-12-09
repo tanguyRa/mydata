@@ -41,6 +41,9 @@ var (
 	ErrInvalid = errors.New("invalid tag")
 	// ErrSystem is returned when a user tries to add or remove a system tag.
 	ErrSystem = errors.New("system tags cannot be added or removed")
+	// ErrDerived is returned when a user tries to remove a tag the item only
+	// carries because its content declares it (a derived tag).
+	ErrDerived = errors.New("derived tags cannot be removed: edit the content instead")
 )
 
 // Source values for the `source:` system tag.

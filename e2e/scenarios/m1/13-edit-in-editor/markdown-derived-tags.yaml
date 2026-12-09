@@ -3,7 +3,6 @@ description: >
   Ticket M1-13, acceptance criterion 5 (ties M1-08 to versions). The note's
   #idea hashtag becomes #done in an edit: the derived tags are recomputed
   from the new version, so tag:idea no longer matches and tag:done does.
-pending: needs M1-08 (Markdown hashtags as derived tags); remove this line when it lands
 devices: [a]
 fixtures: fixtures
 env:

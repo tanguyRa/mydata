@@ -1,0 +1,59 @@
+name: headings, inline code, code blocks and URL fragments make no tags
+description: >
+  Ticket M1-08, acceptance criterion 2. `# Heading`, `` `#notatag` ``, a
+  fenced code block holding #notatag and a URL fragment produce no tags;
+  a real hashtag after the code block still does.
+devices: [a]
+generate:
+  - path: code.md
+    content: |
+      # Heading
+
+      ## Another heading
+
+      Inline `#notatag` code, and a link https://example.com/page#fragment.
+
+      ```sh
+      echo #notatag
+      # a shell comment
+      ```
+
+      ~~~
+      #notatag
+      ~~~
+  - path: mixed.md
+    content: |
+      # Mixed
+
+      ```
+      #notatag
+      ```
+
+      but this one counts #real
+steps:
+  - args: [init]
+  - args: [--json, put, code.md]
+    capture: {code: id}
+    expect:
+      json: {derived_tags: []}
+  - args: [--json, put, mixed.md]
+    capture: {mixed: id}
+    expect:
+      json: {derived_tags: [real]}
+  - name: no item is tagged notatag
+    args: [--json, find, tag:notatag]
+    expect:
+      json_len: {.: 0}
+  - name: headings are not tags
+    args: [--json, find, tag:Heading]
+    expect:
+      json_len: {.: 0}
+  - name: URL fragments are not tags
+    args: [--json, find, tag:fragment]
+    expect:
+      json_len: {.: 0}
+  - name: only derived tags of real hashtags are listed
+    args: [--json, tags]
+    expect:
+      json_contains: {.: [{tag: real, count: 1, system: false}]}
+      json_excludes: {.: [{tag: notatag}, {tag: Heading}, {tag: fragment}]}

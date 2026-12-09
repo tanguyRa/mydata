@@ -1,0 +1,40 @@
+name: set-date overrides the front matter date
+description: >
+  Ticket M1-08, acceptance criterion 3 (user story 18). The front matter
+  `date:` is the event date above the mtime and below a user override:
+  set-date wins, and clearing it brings the front matter date back.
+devices: [a]
+generate:
+  - path: dated.md
+    mtime: "2019-05-01T12:00:00Z"
+    content: |
+      ---
+      date: 2023-04-05
+      ---
+      A dated note.
+steps:
+  - args: [init]
+  - args: [--json, put, dated.md]
+    capture: {id: id}
+    expect:
+      json: {event_date: "2023-04-05T00:00:00Z", event_date_source: content}
+  - name: set-date overrides it
+    args: [--json, set-date, "${id}", "2021-02-03"]
+    expect:
+      json: {event_date: "2021-02-03T00:00:00Z", event_date_source: override}
+  - args: [--json, find, date:2021-02-03]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${id}"}]}
+  - name: the front matter date no longer matches
+    args: [--json, find, date:2023-04]
+    expect:
+      json_len: {.: 0}
+  - name: clearing the override restores the front matter date, not the mtime
+    args: [--json, set-date, "${id}", --clear]
+    expect:
+      json: {event_date: "2023-04-05T00:00:00Z", event_date_source: content}
+  - args: [--json, find, date:2023-04-05]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${id}"}]}

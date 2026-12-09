@@ -84,6 +84,10 @@ type Item struct {
 	Tags []string
 	// SystemTags are the system tags derived on put, sorted.
 	SystemTags []string
+	// DerivedTags are the tags derived from the current version's content
+	// (Markdown front matter `tags:` and #hashtags, package extract),
+	// sorted; recomputed with each version, never untagged by the user.
+	DerivedTags []string
 	// LinksOut are the links from this item, LinksIn those to it; each
 	// sorted by type, then by the other item's ID.
 	LinksOut []Link

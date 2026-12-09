@@ -11,6 +11,9 @@ import (
 // mtime, then the ingestion time.
 const (
 	DateSourceOverride = "override"
+	// DateSourceContent: the date the content declares (Markdown front
+	// matter `date:`, package extract); it follows the current version.
+	DateSourceContent  = "content"
 	DateSourceMtime    = "mtime"
 	DateSourceIngested = "ingested"
 )
