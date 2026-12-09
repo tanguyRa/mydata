@@ -2,6 +2,7 @@ package cli
 
 import (
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -21,8 +22,9 @@ import (
 // stored), not_text (type: is not text, markdown or csv, and no --force),
 // no_editor (neither variable set).
 //
-// The editor gets mydata's stdin and stderr, and stderr as its stdout too,
-// so its output never mixes with mydata's own (JSON) output.
+// The editor gets mydata's stdin and stderr. Its stdout is mydata's stdout
+// when that is a terminal (terminal editors such as vim need one), else
+// mydata's stderr, so its output never mixes with piped (JSON) output.
 //
 // The temp file is removed afterwards, unless storing fails: then the
 // error message carries its path so the edit isn't lost.
@@ -136,6 +138,9 @@ func (e *env) runEditor(editor, path string) error {
 	cmd := exec.Command("sh", "-c", editor+` "$@"`, "sh", path)
 	cmd.Stdin = e.stdin
 	cmd.Stdout = e.stderr
+	if isTerminal(e.stdout) {
+		cmd.Stdout = e.stdout
+	}
 	cmd.Stderr = e.stderr
 	if err := cmd.Run(); err != nil {
 		var ee *exec.ExitError
@@ -145,6 +150,16 @@ func (e *env) runEditor(editor, path string) error {
 		return newError(codeEditorFailed, "run editor %q: %v", editor, err)
 	}
 	return nil
+}
+
+// isTerminal reports whether w is a character device such as a terminal.
+func isTerminal(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	if !ok {
+		return false
+	}
+	fi, err := f.Stat()
+	return err == nil && fi.Mode()&os.ModeCharDevice != 0
 }
 
 // storeEdit stores the edited file at path as a new version of item id.
