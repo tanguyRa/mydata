@@ -41,3 +41,33 @@ func TestStringIsCanonicalAndParsesBack(t *testing.T) {
 		}
 	}
 }
+
+// FuzzStringRoundTrip checks that any filter that parses prints to a
+// filter that parses back to the same expression, and that printing is
+// stable.
+func FuzzStringRoundTrip(f *testing.F) {
+	for _, s := range []string{
+		"tag:invoice -tag:paid", "(tag:a or tag:b) -tag:c", `client:"acme (old)"`,
+		`"a phrase" word`, "@invoices date:2024", "date:>2024-03", "date:2024-01..2024-06",
+		"--tag:x", "from:alice@x.com", `tag:a"b`, "a or b or (c d)", "-@a or tag:x/y",
+	} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, in string) {
+		e, err := query.Parse(in)
+		if err != nil {
+			return
+		}
+		got := query.String(e)
+		back, err := query.Parse(got)
+		if err != nil {
+			t.Fatalf("Parse(String(Parse(%q))) = Parse(%q): %v", in, got, err)
+		}
+		if !reflect.DeepEqual(back, e) {
+			t.Fatalf("Parse(%q) = %#v, want %#v (from %q)", got, back, e, in)
+		}
+		if again := query.String(back); again != got {
+			t.Fatalf("String not stable: %q then %q", got, again)
+		}
+	})
+}

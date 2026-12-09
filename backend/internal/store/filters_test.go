@@ -3,6 +3,7 @@ package store_test
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/tanguy/mydata/backend/internal/query"
@@ -199,5 +200,19 @@ func TestSaveFilterRejectsCycles(t *testing.T) {
 	}
 	if got := findIDs(t, s, "@b"); got == nil {
 		t.Error("@b failed after a rejected cycle")
+	}
+}
+
+func TestSearchResolvesSavedFiltersWithSnippets(t *testing.T) {
+	_, s := newStore(t)
+	inv := put(t, s, "invoice.txt", "Please find attached the invoice for March.\n")
+	put(t, s, "letter.txt", "Dear Alice, thanks for the lovely dinner.\n")
+	mustSave(t, s, "inv", "invoice")
+	hits := searchHits(t, s, "@inv")
+	if got := hitIDs(hits); !slices.Equal(got, []string{inv.ID}) {
+		t.Fatalf("Search(@inv) = %q, want [invoice.txt]", got)
+	}
+	if !strings.Contains(strings.ToLower(hits[0].Snippet), "invoice") {
+		t.Errorf("snippet %q does not show the match", hits[0].Snippet)
 	}
 }
