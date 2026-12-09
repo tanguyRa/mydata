@@ -7,9 +7,13 @@
 //	chunks/       the chunk store (package chunk)
 //	oplog/        the operation log (package oplog)
 //
-// The index will live in a subdirectory next to these; callers only ever go
-// through this package. Items are not stored: every read rebuilds the item
-// model from the operation log (package item).
+//	index/        the index (package index): derived, rebuildable, local
+//
+// Callers only ever go through this package. Items are not stored: every
+// read rebuilds the item model from the operation log (package item). The
+// index records the log position it was built from and is rebuilt from the
+// item model when a query finds it behind the log (or missing), so writes
+// never touch it.
 package store
 
 import (
@@ -22,11 +26,14 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/tanguy/mydata/backend/internal/chunk"
+	"github.com/tanguy/mydata/backend/internal/index"
 	"github.com/tanguy/mydata/backend/internal/item"
 	"github.com/tanguy/mydata/backend/internal/oplog"
+	"github.com/tanguy/mydata/backend/internal/tag"
 )
 
 // FormatVersion is the on-disk format written by Init.
@@ -209,6 +216,12 @@ type PutInput struct {
 	// ModTime is the file's modification time, used as the event date; zero
 	// means the time of the put.
 	ModTime time.Time
+	// FileName is the name of the file put, from which the content type and
+	// the `ext:` system tag are derived; empty means Name.
+	FileName string
+	// Source is the `source:` system tag's value (tag.SourceCLI, ...);
+	// empty means no source tag.
+	Source string
 }
 
 // Put stores the content of r as a new item and returns it. The content
@@ -219,7 +232,11 @@ func (s *Store) Put(r io.Reader, in PutInput) (item.Item, error) {
 	if err != nil && !errors.Is(err, io.EOF) {
 		return item.Item{}, err
 	}
-	contentType := detectContentType(in.Name, head)
+	fileName := in.FileName
+	if fileName == "" {
+		fileName = in.Name
+	}
+	contentType := detectContentType(fileName, head)
 	cr := &countingReader{r: br}
 	ids, err := s.chunks.Put(cr)
 	if err != nil {
@@ -236,6 +253,7 @@ func (s *Store) Put(r io.Reader, in PutInput) (item.Item, error) {
 		ContentType: contentType,
 		EventDate:   eventDate,
 		Version:     item.Version{Chunks: ids, Size: cr.n},
+		SystemTags:  tag.System(fileName, contentType, in.Source),
 	})
 	if err != nil {
 		return item.Item{}, err
@@ -258,7 +276,7 @@ var textTypes = map[string]string{
 func detectContentType(name string, head []byte) string {
 	t := http.DetectContentType(head)
 	if t == "text/plain; charset=utf-8" {
-		if ext, ok := textTypes[filepath.Ext(name)]; ok {
+		if ext, ok := textTypes["."+tag.Ext(name)]; ok {
 			return ext
 		}
 	}
@@ -373,4 +391,126 @@ func Version(it item.Item, n int) (item.Version, error) {
 		return item.Version{}, fmt.Errorf("%w: %d of %s (it has %d)", ErrVersionNotFound, n, it.ID, len(it.Versions))
 	}
 	return it.Versions[n-1], nil
+}
+
+// Tag adds user tags to item id and returns the item. Tags are normalised
+// (package tag); an error wrapping tag.ErrInvalid or tag.ErrSystem (a tag
+// in a system namespace) adds none of them.
+func (s *Store) Tag(id string, tags []string) (item.Item, error) {
+	return s.changeTags(id, tags, item.TagOp)
+}
+
+// Untag removes user tags from item id and returns the item; removing a
+// tag the item does not carry is a no-op. Removing a system tag fails with
+// an error wrapping tag.ErrSystem and removes none of them.
+func (s *Store) Untag(id string, tags []string) (item.Item, error) {
+	return s.changeTags(id, tags, item.UntagOp)
+}
+
+func (s *Store) changeTags(id string, raw []string, newOp func(string, []string) (oplog.Op, error)) (item.Item, error) {
+	var tags []string
+	for _, r := range raw {
+		t, err := tag.Normalize(r)
+		if err != nil {
+			return item.Item{}, err
+		}
+		if tag.IsSystem(t) {
+			return item.Item{}, fmt.Errorf("%w: %s", tag.ErrSystem, t)
+		}
+		if !slices.Contains(tags, t) {
+			tags = append(tags, t)
+		}
+	}
+	if _, err := s.Item(id); err != nil {
+		return item.Item{}, err
+	}
+	if len(tags) == 0 {
+		return s.Item(id)
+	}
+	op, err := newOp(id, tags)
+	if err != nil {
+		return item.Item{}, err
+	}
+	if _, err := s.log.Append(op); err != nil {
+		return item.Item{}, err
+	}
+	return s.Item(id)
+}
+
+// Find returns the items matching every term (see package index), sorted
+// by ID. A term it cannot parse is an error wrapping index.ErrInvalidTerm.
+func (s *Store) Find(terms []string) ([]item.Item, error) {
+	var items []item.Item
+	err := s.withIndex(func(ix *index.Index, m *item.Model) error {
+		ids, err := ix.Find(terms)
+		if err != nil {
+			return err
+		}
+		items = make([]item.Item, 0, len(ids))
+		for _, id := range ids {
+			if it, ok := m.Item(id); ok {
+				items = append(items, it)
+			}
+		}
+		return nil
+	})
+	return items, err
+}
+
+// Tags lists every tag carried by at least one item, with its item count,
+// sorted by tag.
+func (s *Store) Tags() ([]index.TagCount, error) {
+	var tags []index.TagCount
+	err := s.withIndex(func(ix *index.Index, _ *item.Model) error {
+		var err error
+		tags, err = ix.Tags()
+		return err
+	})
+	return tags, err
+}
+
+// indexDerivation names how the index is derived from the log (the item
+// model's op kinds, the system tags). Bump it when that changes: a binary
+// that derives differently then rebuilds an index another one wrote at the
+// same log position (an older binary skips op kinds it does not know).
+// d2: item.version (the index keeps the current version's size).
+const indexDerivation = "d2"
+
+// withIndex opens the index, brings it up to date with the operation log
+// and calls f with it and the item model it reflects.
+func (s *Store) withIndex(f func(*index.Index, *item.Model) error) (err error) {
+	ops, err := s.log.Ops()
+	if err != nil {
+		return err
+	}
+	m, err := item.Rebuild(ops)
+	if err != nil {
+		return err
+	}
+	ix, err := index.Open(filepath.Join(s.dir, "index"))
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if cerr := ix.Close(); err == nil {
+			err = cerr
+		}
+	}()
+	// The log position: what the index derives from the log (indexDerivation),
+	// the log's length and its last HLC. Ops are only ever appended, so a
+	// changed log changes its position.
+	pos := fmt.Sprintf("%s %d", indexDerivation, len(ops))
+	if n := len(ops); n > 0 {
+		pos += fmt.Sprintf(" %d.%d", ops[n-1].HLC.Wall, ops[n-1].HLC.Logical)
+	}
+	have, err := ix.Position()
+	if err != nil {
+		return err
+	}
+	if have != pos {
+		if err := ix.ReplaceAt(m.Items(), pos); err != nil {
+			return err
+		}
+	}
+	return f(ix, m)
 }

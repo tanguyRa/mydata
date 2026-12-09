@@ -1,0 +1,58 @@
+name: a work/clientA tag is found by tag:work and tag:work/clientA, not tag:work/clientB
+description: >
+  Ticket M1-04, acceptance criterion 1 (user stories 8, 9). Tags are
+  hierarchical: `tag:<path>` matches an item tagged with that path or with
+  any tag below it. `find` prints the ID, name and tags of each match;
+  `--json` returns an array of {id, name, tags} (an empty array when nothing
+  matches). Result order is not part of the contract.
+devices: [a]
+fixtures: fixtures
+steps:
+  - args: [init]
+  - args: [--json, put, a.md]
+    capture: {a: id}
+  - args: [--json, put, notes.txt]
+    capture: {notes: id}
+
+  - name: tag --json reports the item with its tags
+    args: [--json, tag, "${a}", work/clientA]
+    expect:
+      json: {id: "${a}", name: a.md, tags: [work/clientA]}
+
+  - name: find tag:work matches the child tag
+    args: [--json, find, tag:work]
+    expect:
+      json_len: {.: 1}
+      json_contains:
+        .: [{id: "${a}", name: a.md, tags: [work/clientA]}]
+  - name: find tag:work/clientA matches the exact tag
+    args: [--json, find, tag:work/clientA]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${a}"}]}
+  - name: find tag:work/clientB matches nothing (an empty array)
+    args: [--json, find, tag:work/clientB]
+    expect:
+      json_len: {.: 0}
+
+  - name: a parent tag does not match a search for its child
+    args: [--json, tag, "${notes}", work]
+  - args: [--json, find, tag:work/clientA]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${a}"}]}
+      json_excludes: {.: [{id: "${notes}"}]}
+  - name: tag:work matches both the parent and the child tag
+    args: [--json, find, tag:work]
+    expect:
+      json_len: {.: 2}
+      json_contains: {.: [{id: "${a}"}, {id: "${notes}", tags: [work]}]}
+
+  - name: human find prints the ID, name and tags of each match
+    args: [find, tag:work/clientA]
+    expect:
+      stdout_contains: ["${a}", a.md, work/clientA]
+  - name: human find prints nothing about non-matching items
+    args: [find, tag:work/clientA]
+    expect:
+      stdout_regex: ['\A[^\n]*${a}[^\n]*\n?\z']

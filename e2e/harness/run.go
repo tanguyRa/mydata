@@ -235,7 +235,8 @@ func (r *runner) check(st Step, o outcome) []string {
 		r.checkStdoutFile(*exp.StdoutFile, o.stdout, fail)
 	}
 
-	if len(exp.JSON) > 0 || len(exp.JSONPresent) > 0 || len(exp.JSONRegex) > 0 || len(exp.JSONNum) > 0 {
+	if len(exp.JSON) > 0 || len(exp.JSONPresent) > 0 || len(exp.JSONRegex) > 0 || len(exp.JSONNum) > 0 ||
+		len(exp.JSONLen) > 0 || len(exp.JSONContains) > 0 || len(exp.JSONExcludes) > 0 {
 		doc, err := parseJSON(o.stdout)
 		if err != nil {
 			fail("stdout: %v", err)
@@ -262,6 +263,15 @@ func (r *runner) check(st Step, o outcome) []string {
 			}
 			for _, path := range sortedKeys(exp.JSONRegex) {
 				r.checkJSONRegex(doc, path, exp.JSONRegex[path], fail)
+			}
+			for _, path := range sortedKeys(exp.JSONLen) {
+				checkJSONLen(doc, path, exp.JSONLen[path], fail)
+			}
+			for _, path := range sortedKeys(exp.JSONContains) {
+				r.checkJSONElements(doc, path, exp.JSONContains[path], true, fail)
+			}
+			for _, path := range sortedKeys(exp.JSONExcludes) {
+				r.checkJSONElements(doc, path, exp.JSONExcludes[path], false, fail)
 			}
 			for _, path := range sortedKeys(exp.JSONNum) {
 				r.checkJSONNum(doc, path, exp.JSONNum[path], fail)
@@ -329,6 +339,62 @@ func (r *runner) checkJSONRegex(doc any, path, pattern string, fail func(string,
 	}
 	if s := scalarString(got); !rx.MatchString(s) {
 		fail("json %s: want it to match /%s/, got %s", path, pat, show(got))
+	}
+}
+
+func checkJSONLen(doc any, path string, want int, fail func(string, ...any)) {
+	got, ok := lookup(doc, path)
+	if !ok {
+		fail("json %s: missing (want length %d)", path, want)
+		return
+	}
+	var n int
+	switch x := got.(type) {
+	case []any:
+		n = len(x)
+	case map[string]any:
+		n = len(x)
+	default:
+		fail("json %s: want an array or object of length %d, got %s", path, want, show(got))
+		return
+	}
+	if n != want {
+		fail("json %s: want length %d, got %d: %s", path, want, n, show(got))
+	}
+}
+
+// checkJSONElements checks that the array at path has an element matching
+// each wanted value (contains) or none matching any of them (excludes).
+func (r *runner) checkJSONElements(doc any, path string, wants []any, contains bool, fail func(string, ...any)) {
+	got, ok := lookup(doc, path)
+	if !ok {
+		fail("json %s: missing (want an array)", path)
+		return
+	}
+	arr, ok := got.([]any)
+	if !ok {
+		fail("json %s: want an array, got %s", path, show(got))
+		return
+	}
+	for _, w := range wants {
+		want, err := r.expandValue(w)
+		if err != nil {
+			fail("json %s: %v", path, err)
+			continue
+		}
+		found := false
+		for _, e := range arr {
+			if partialMatch(want, e) {
+				found = true
+				break
+			}
+		}
+		switch {
+		case contains && !found:
+			fail("json %s: want an element matching %s, got %s", path, show(want), show(got))
+		case !contains && found:
+			fail("json %s: want no element matching %s, got %s", path, show(want), show(got))
+		}
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 
 	"github.com/tanguy/mydata/backend/internal/item"
 	"github.com/tanguy/mydata/backend/internal/store"
+	"github.com/tanguy/mydata/backend/internal/tag"
 )
 
 // itemResult is an item's metadata, as printed by put, show and rename.
@@ -23,6 +24,9 @@ type itemResult struct {
 	EventDate   string `json:"event_date"`
 	CreatedAt   string `json:"created_at"`
 	Versions    int    `json:"versions"`
+	// Tags are the user tags; SystemTags those derived on put.
+	Tags       []string `json:"tags"`
+	SystemTags []string `json:"system_tags"`
 	// Chunks is the current version's chunk count.
 	Chunks int `json:"chunks"`
 }
@@ -36,8 +40,18 @@ func newItemResult(it item.Item) itemResult {
 		EventDate:   it.EventDate.UTC().Format(time.RFC3339),
 		CreatedAt:   it.Created.UTC().Format(time.RFC3339),
 		Versions:    len(it.Versions),
+		Tags:        nonNil(it.Tags),
+		SystemTags:  nonNil(it.SystemTags),
 		Chunks:      len(it.Current().Chunks),
 	}
+}
+
+// nonNil makes an empty list marshal as [] rather than null.
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
 }
 
 func (r itemResult) human(w io.Writer) {
@@ -48,6 +62,8 @@ func (r itemResult) human(w io.Writer) {
 	fmt.Fprintf(w, "Event date:   %s\n", r.EventDate)
 	fmt.Fprintf(w, "Created:      %s\n", r.CreatedAt)
 	fmt.Fprintf(w, "Versions:     %d\n", r.Versions)
+	fmt.Fprintf(w, "Tags:         %s\n", strings.Join(r.Tags, " "))
+	fmt.Fprintf(w, "System tags:  %s\n", strings.Join(r.SystemTags, " "))
 	fmt.Fprintf(w, "Chunks:       %d\n", r.Chunks)
 }
 
@@ -102,7 +118,7 @@ func runPut(e *env, args []string) (result, error) {
 	if *itemID != "" {
 		return putVersion(e, s, *itemID, f)
 	}
-	in := store.PutInput{Name: *name, ModTime: info.ModTime()}
+	in := store.PutInput{Name: *name, ModTime: info.ModTime(), FileName: filepath.Base(path), Source: tag.SourceCLI}
 	if in.Name == "" {
 		in.Name = filepath.Base(path)
 	}

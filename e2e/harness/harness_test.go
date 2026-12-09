@@ -422,3 +422,63 @@ func TestResolveBinaryFromEnv(t *testing.T) {
 		t.Fatal("want an error for a missing MYDATA_BIN")
 	}
 }
+
+func TestJSONArrayAssertions(t *testing.T) {
+	err := runYAML(t, `
+name: array assertions
+devices: [a]
+steps:
+  - name: capture a value for later matching
+    args: [json]
+    capture: {myid: id}
+  - name: length, contains and excludes, in any order
+    args: [jsonarr]
+    expect:
+      json_len:
+        .: 2
+        0.tags: 2
+        1.tags: 0
+        0: 3
+      json_contains:
+        .:
+          - {id: b}
+          - {id: a, tags: [x, y]}
+        0.tags: [y, x]
+      json_excludes:
+        .:
+          - {id: c}
+          - {id: a, name: B}
+          - "${myid}"
+        0.tags: [z]
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestJSONArrayAssertionFailuresAreReported(t *testing.T) {
+	cases := []struct {
+		name, expect, want string
+	}{
+		{"len mismatch", `{json_len: {.: 3}}`, "json .: want length 3, got 2"},
+		{"len missing", `{json_len: {nope: 1}}`, "json nope: missing (want length 1)"},
+		{"len of a scalar", `{json_len: {0.id: 1}}`, `json 0.id: want an array or object of length 1, got "a"`},
+		{"contains absent", `{json_contains: {.: [{id: c}]}}`, `json .: want an element matching {"id":"c"}`},
+		{"contains partial mismatch", `{json_contains: {.: [{id: a, name: B}]}}`, `want an element matching {"id":"a","name":"B"}`},
+		{"contains nested arrays compare exactly", `{json_contains: {.: [{tags: [x]}]}}`, `want an element matching {"tags":["x"]}`},
+		{"contains on a non-array", `{json_contains: {0.id: [a]}}`, `json 0.id: want an array, got "a"`},
+		{"contains missing path", `{json_contains: {nope: [a]}}`, "json nope: missing (want an array)"},
+		{"excludes present", `{json_excludes: {0.tags: [x]}}`, `json 0.tags: want no element matching "x"`},
+		{"excludes missing path", `{json_excludes: {nope: [a]}}`, "json nope: missing (want an array)"},
+		{"unknown variable", `{json_contains: {.: ["${nope}"]}}`, "nope"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			err := runYAML(t, "name: fails\ndevices: [a]\nsteps:\n  - args: [jsonarr]\n    expect: "+tc.expect+"\n")
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("want an error containing %q, got:\n%v", tc.want, err)
+			}
+		})
+	}
+}

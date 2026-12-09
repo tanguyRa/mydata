@@ -1,0 +1,49 @@
+name: tags --json lists every tag with its item count, system tags marked
+description: >
+  Ticket M1-04, acceptance criterion 7 (user story 8). `tags --json` returns
+  an array of {tag, count, system}; system tags are included with
+  `system: true`. Tags no item carries are not listed.
+devices: [a]
+fixtures: fixtures
+steps:
+  - args: [init]
+  - args: [--json, put, a.md]
+    capture: {a: id}
+  - args: [--json, put, c.md]
+    capture: {c: id}
+  - args: [tag, "${a}", work/clientA, home]
+  - args: [tag, "${c}", home]
+
+  - name: tags --json lists work/clientA with count 1
+    args: [--json, tags]
+    expect:
+      json_contains:
+        .:
+          - {tag: work/clientA, count: 1, system: false}
+          - {tag: home, count: 2, system: false}
+          - {tag: "type:markdown", count: 2, system: true}
+          - {tag: "ext:md", count: 2, system: true}
+          - {tag: "source:cli", count: 2, system: true}
+      json_len: {.: 5}
+
+  - name: human tags prints each tag with its count and marks system tags
+    args: [tags]
+    expect:
+      stdout_regex:
+        - '(?m)^work/clientA\s+1$'   # no trailing spaces
+        - '(?m)^home\s+2$'
+        - '(?m)^type:markdown\s+2\s+\(system\)$'
+
+  - name: an untagged tag disappears from the list
+    args: [untag, "${a}", work/clientA]
+  - args: [--json, tags]
+    expect:
+      json_len: {.: 4}
+      json_excludes: {.: [{tag: work/clientA}]}
+
+  - name: an empty store has no tags (an empty array)
+    device: a
+    args: [--json, --data-dir, "${workdir}/empty", init]
+  - args: [--json, --data-dir, "${workdir}/empty", tags]
+    expect:
+      json_len: {.: 0}

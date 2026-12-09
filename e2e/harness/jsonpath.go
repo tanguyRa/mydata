@@ -76,6 +76,27 @@ func jsonEqual(want, got any) bool {
 	return reflect.DeepEqual(normalize(want), normalize(got))
 }
 
+// partialMatch reports whether got matches want: a wanted object matches an
+// object holding at least its keys with equal values (compared exactly);
+// anything else must be equal.
+func partialMatch(want, got any) bool {
+	w, ok := want.(map[string]any)
+	if !ok {
+		return jsonEqual(want, got)
+	}
+	g, ok := got.(map[string]any)
+	if !ok {
+		return false
+	}
+	for k, wv := range w {
+		gv, ok := g[k]
+		if !ok || !jsonEqual(wv, gv) {
+			return false
+		}
+	}
+	return true
+}
+
 func show(v any) string {
 	b, err := json.Marshal(normalize(v))
 	if err != nil {

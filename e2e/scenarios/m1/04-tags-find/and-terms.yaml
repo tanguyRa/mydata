@@ -1,0 +1,36 @@
+name: several find terms are ANDed together
+description: >
+  Ticket M1-04, acceptance criterion 5 (user story 8). Every term must match.
+devices: [a]
+fixtures: fixtures
+steps:
+  - args: [init]
+  - args: [--json, put, a.md]
+    capture: {a: id}
+  - args: [--json, put, notes.txt]
+    capture: {notes: id}
+  - args: [--json, put, c.md]
+    capture: {c: id}
+  - args: [tag, "${a}", work]
+  - args: [tag, "${notes}", work/clientA]
+  - args: [tag, "${c}", home, client:acme]
+
+  - name: tag:work ext:md returns only the markdown work item
+    args: [--json, find, tag:work, ext:md]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${a}"}]}
+  - name: the terms in the other order give the same result
+    args: [--json, find, ext:md, tag:work]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${a}"}]}
+  - name: three terms
+    args: [--json, find, type:markdown, tag:home, client:acme]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${c}"}]}
+  - name: terms no single item satisfies return nothing
+    args: [--json, find, tag:work, client:acme]
+    expect:
+      json_len: {.: 0}

@@ -6,9 +6,15 @@
 //   - item.create: a new item with its first version
 //   - item.rename: a new display name (last writer, by HLC, wins)
 //   - item.version: a new current version of an existing item
+//   - item.tag / item.untag: add or remove user tags (an add/remove set)
 //
-// Operation bodies are JSON (createBody, renameBody, Version); chunk IDs
-// are hex.
+// Operation bodies are JSON (createBody, renameBody, Version, tagsBody);
+// chunk IDs are hex. System tags travel in item.create: they are derived
+// once, on put (a later version keeps them).
+// User tags are an add/remove set (ADR-0004): replayed in HLC order, the
+// latest of a tag's item.tag and item.untag decides whether the item
+// carries it.
+//
 // Unknown kinds are skipped, so an older binary can rebuild a log written
 // by a newer one.
 package item
@@ -30,6 +36,8 @@ const (
 	KindRename = "item.rename"
 	// KindVersion appends a version (body: a Version) to an existing item.
 	KindVersion = "item.version"
+	KindTag     = "item.tag"
+	KindUntag   = "item.untag"
 )
 
 // Version is one immutable state of an item's content.
@@ -65,6 +73,10 @@ type Item struct {
 	// Created is the wall time of the item's create operation.
 	Created  time.Time
 	Versions []Version // oldest first; never empty
+	// Tags are the user tags, sorted.
+	Tags []string
+	// SystemTags are the system tags derived on put, sorted.
+	SystemTags []string
 }
 
 // Current is the item's latest version.
@@ -113,6 +125,8 @@ type Create struct {
 	ContentType string
 	EventDate   time.Time
 	Version     Version
+	// SystemTags are the system tags derived on put (package tag).
+	SystemTags []string
 }
 
 type createBody struct {
@@ -120,6 +134,11 @@ type createBody struct {
 	ContentType string    `json:"content_type"`
 	EventDate   time.Time `json:"event_date"`
 	Version     Version   `json:"version"`
+	SystemTags  []string  `json:"system_tags,omitempty"`
+}
+
+type tagsBody struct {
+	Tags []string `json:"tags"`
 }
 
 type renameBody struct {
@@ -136,7 +155,7 @@ func newOp(kind, id string, body any) (oplog.Op, error) {
 
 // CreateOp returns the operation creating item id; the log stamps its HLC.
 func CreateOp(id string, c Create) (oplog.Op, error) {
-	return newOp(KindCreate, id, createBody{Name: c.Name, ContentType: c.ContentType, EventDate: c.EventDate.UTC(), Version: c.Version})
+	return newOp(KindCreate, id, createBody{Name: c.Name, ContentType: c.ContentType, EventDate: c.EventDate.UTC(), Version: c.Version, SystemTags: c.SystemTags})
 }
 
 // RenameOp returns the operation renaming item id.
@@ -150,9 +169,26 @@ func VersionOp(id string, v Version) (oplog.Op, error) {
 	return newOp(KindVersion, id, v)
 }
 
+// TagOp returns the operation adding user tags (already normalised) to
+// item id.
+func TagOp(id string, tags []string) (oplog.Op, error) {
+	return newOp(KindTag, id, tagsBody{Tags: tags})
+}
+
+// UntagOp returns the operation removing user tags from item id.
+func UntagOp(id string, tags []string) (oplog.Op, error) {
+	return newOp(KindUntag, id, tagsBody{Tags: tags})
+}
+
 // Model is the set of items derived from an operation log.
 type Model struct {
-	items map[string]*Item
+	items map[string]*entry
+}
+
+// entry is an item being rebuilt: its user tags are kept as a set.
+type entry struct {
+	Item
+	tags map[string]bool
 }
 
 // Rebuild applies ops in HLC order (whatever their order in the slice).
@@ -160,7 +196,7 @@ type Model struct {
 func Rebuild(ops []oplog.Op) (*Model, error) {
 	sorted := append([]oplog.Op(nil), ops...)
 	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].HLC.Less(sorted[j].HLC) })
-	m := &Model{items: map[string]*Item{}}
+	m := &Model{items: map[string]*entry{}}
 	for _, op := range sorted {
 		if err := m.apply(op); err != nil {
 			return nil, err
@@ -181,14 +217,15 @@ func (m *Model) apply(op oplog.Op) error {
 		}
 		v := b.Version
 		v.Created = op.HLC.Time()
-		m.items[op.Item] = &Item{
+		m.items[op.Item] = &entry{Item: Item{
 			ID:          op.Item,
 			Name:        b.Name,
 			ContentType: b.ContentType,
 			EventDate:   b.EventDate,
 			Created:     op.HLC.Time(),
 			Versions:    []Version{v},
-		}
+			SystemTags:  b.SystemTags,
+		}, tags: map[string]bool{}}
 	case KindRename:
 		it, ok := m.items[op.Item]
 		if !ok {
@@ -210,6 +247,22 @@ func (m *Model) apply(op oplog.Op) error {
 		}
 		v.Created = op.HLC.Time()
 		it.Versions = append(it.Versions, v)
+	case KindTag, KindUntag:
+		it, ok := m.items[op.Item]
+		if !ok {
+			return nil
+		}
+		var b tagsBody
+		if err := json.Unmarshal(op.Body, &b); err != nil {
+			return fmt.Errorf("item: decode %s of %s: %w", op.Kind, op.Item, err)
+		}
+		for _, t := range b.Tags {
+			if op.Kind == KindTag {
+				it.tags[t] = true
+			} else {
+				delete(it.tags, t)
+			}
+		}
 	}
 	return nil
 }
@@ -220,9 +273,30 @@ func (m *Model) Item(id string) (Item, bool) {
 	if !ok {
 		return Item{}, false
 	}
-	c := *it
-	c.Versions = append([]Version(nil), it.Versions...)
-	return c, true
+	return it.snapshot(), true
+}
+
+// snapshot is a copy of the item that shares nothing with the model.
+func (e *entry) snapshot() Item {
+	c := e.Item
+	c.Versions = append([]Version(nil), e.Versions...)
+	c.SystemTags = append([]string(nil), e.SystemTags...)
+	c.Tags = make([]string, 0, len(e.tags))
+	for t := range e.tags {
+		c.Tags = append(c.Tags, t)
+	}
+	sort.Strings(c.Tags)
+	return c
+}
+
+// Items returns every item, sorted by ID.
+func (m *Model) Items() []Item {
+	out := make([]Item, 0, len(m.items))
+	for _, e := range m.items {
+		out = append(out, e.snapshot())
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
 }
 
 // Len is the number of items.

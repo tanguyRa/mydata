@@ -1,0 +1,67 @@
+name: tags are normalised and validated
+description: >
+  Ticket M1-04 (tag forms). Normalisation: surrounding whitespace and
+  leading/trailing `/` are removed and repeated `/` collapse to one; case is
+  kept as written (matching is exact). A tag is rejected with error code
+  `invalid_tag` when it is empty after normalisation, has an empty
+  `key:` or `:value` part, or contains whitespace or control characters.
+  A user tag cannot be in a system namespace (`type:`, `ext:`, `source:`):
+  error code `system_tag`. Tags are a set: adding one twice keeps one.
+devices: [a]
+fixtures: fixtures
+steps:
+  - args: [init]
+  - args: [--json, put, a.md]
+    capture: {a: id}
+
+  - name: whitespace and stray slashes are removed; case is kept
+    args: [--json, tag, "${a}", " /work//ClientA/ "]
+    expect:
+      json: {tags: [work/ClientA]}
+  - args: [--json, find, tag:work/ClientA]
+    expect:
+      json_len: {.: 1}
+  - name: matching is case-sensitive
+    args: [--json, find, tag:work/clienta]
+    expect:
+      json_len: {.: 0}
+  - name: the same tag written differently is the same tag
+    args: [--json, tag, "${a}", work/ClientA, work/ClientA/]
+    expect:
+      json: {tags: [work/ClientA]}
+
+  - name: an empty tag is rejected
+    args: [--json, tag, "${a}", ""]
+    expect:
+      exit: nonzero
+      json: {error.code: invalid_tag}
+  - args: [--json, tag, "${a}", "//"]
+    expect:
+      exit: nonzero
+      json: {error.code: invalid_tag}
+  - name: a tag with inner whitespace is rejected
+    args: [--json, tag, "${a}", "my tag"]
+    expect:
+      exit: nonzero
+      json: {error.code: invalid_tag}
+  - name: an empty key or value is rejected
+    args: [--json, tag, "${a}", "client:"]
+    expect:
+      exit: nonzero
+      json: {error.code: invalid_tag}
+  - args: [--json, tag, "${a}", ":acme"]
+    expect:
+      exit: nonzero
+      json: {error.code: invalid_tag}
+  - name: a user tag in a system namespace is rejected
+    args: [--json, tag, "${a}", "type:pdf"]
+    expect:
+      exit: nonzero
+      json: {error.code: system_tag}
+  - name: a rejected tag command adds none of its tags
+    args: [--json, tag, "${a}", home, "bad tag"]
+    expect:
+      exit: nonzero
+  - args: [--json, show, "${a}"]
+    expect:
+      json: {tags: [work/ClientA]}
