@@ -14,7 +14,11 @@ package store
 // logged in the item.create op (item.Origin), so it survives a rebuild of
 // the model from the log. Same path and content: skipped. Same path,
 // changed content: a new version of the same item. A file gone from disk:
-// nothing happens (import never deletes). Symlinks and special files are
+// nothing happens (import never deletes). The file on disk is the
+// reference: the comparison is with the item's current version, so after
+// a version added by other means (`put --item`, `edit`) the next import
+// adds the file's content back as a new version (nothing is lost: the
+// other version stays in the history). Symlinks and special files are
 // ignored; hidden files and folders (a name starting with `.`) too, unless
 // ImportOptions.Hidden. Ignored entries are not counted in the report.
 //
@@ -101,15 +105,17 @@ func (s *Store) Import(root string, opts ImportOptions) (ImportReport, error) {
 			return relErr
 		}
 		rel = filepath.ToSlash(rel)
-		if err != nil {
-			r.Errors = append(r.Errors, ImportError{Path: rel, Message: err.Error()})
+		// Skip hidden entries before looking at errors: an unreadable
+		// hidden folder is ignored, not reported.
+		if !opts.Hidden && strings.HasPrefix(path.Base(rel), ".") {
 			if d != nil && d.IsDir() {
 				return fs.SkipDir
 			}
 			return nil
 		}
-		if !opts.Hidden && strings.HasPrefix(d.Name(), ".") {
-			if d.IsDir() {
+		if err != nil {
+			r.Errors = append(r.Errors, ImportError{Path: rel, Message: err.Error()})
+			if d != nil && d.IsDir() {
 				return fs.SkipDir
 			}
 			return nil

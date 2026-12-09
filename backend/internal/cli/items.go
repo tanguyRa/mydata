@@ -32,6 +32,8 @@ type itemResult struct {
 	SystemTags []string `json:"system_tags"`
 	// Chunks is the current version's chunk count.
 	Chunks int `json:"chunks"`
+	// Origin is the file an imported item comes from (absent otherwise).
+	Origin *item.Origin `json:"origin,omitempty"`
 }
 
 func newItemResult(it item.Item) itemResult {
@@ -47,6 +49,7 @@ func newItemResult(it item.Item) itemResult {
 		Tags:            nonNil(it.Tags),
 		SystemTags:      nonNil(it.SystemTags),
 		Chunks:          len(it.Current().Chunks),
+		Origin:          it.Origin,
 	}
 }
 
@@ -69,6 +72,9 @@ func (r itemResult) human(w io.Writer) {
 	fmt.Fprintf(w, "Tags:         %s\n", strings.Join(r.Tags, " "))
 	fmt.Fprintf(w, "System tags:  %s\n", strings.Join(r.SystemTags, " "))
 	fmt.Fprintf(w, "Chunks:       %d\n", r.Chunks)
+	if r.Origin != nil {
+		fmt.Fprintf(w, "Origin:       %s\n", filepath.Join(r.Origin.Root, filepath.FromSlash(r.Origin.Path)))
+	}
 }
 
 // putResult prints only the item's ID in human mode, so scripts can

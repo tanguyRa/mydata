@@ -3,10 +3,11 @@
 // the item model is rebuilt (ADR-0004, PRD working assumption 3).
 //
 // On disk the log is one file, ops.jsonl: one JSON-encoded Op per line,
-// appended in HLC order. Each append is a single write ending in a newline,
-// synced before Append returns; a final line without its newline is a torn
-// append that was never acknowledged, so readers ignore it and the next
-// Append cuts it off.
+// appended in HLC order. Each append (one operation, or a batch with
+// AppendAll) is a single write of newline-terminated lines, synced before
+// it returns; a final line without its newline is a torn append that was
+// never acknowledged, so readers ignore it and the next append cuts it
+// off. The complete lines of a torn batch are kept: each line stands alone.
 //
 // M1-02 has one writer per log; exchanging operations with peers and
 // merging come with replication (M3).
