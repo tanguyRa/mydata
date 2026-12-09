@@ -11,25 +11,27 @@ Each ticket is a tracer-bullet vertical slice: CLI → item model / operation lo
 
 ## Tickets
 
-| # | Ticket | Type | Blocked by | Stories |
-|---|---|---|---|---|
-| 01 | [E2E harness, `init` and `status`](01-e2e-harness-init-status.md) | AFK | — | 1, 30, 31 |
-| 02 | [`put`, `get`, `show`: first item round-trip](02-put-get-show.md) | AFK | 01 | 2, 3, 6, 7 |
-| 03 | [Content-defined chunking and dedup](03-chunking-and-dedup.md) | AFK | 02 | 4, 5, 30 |
-| 04 | [Tags and the first `find`](04-tags-and-find.md) | AFK | 02 | 8, 9, 10, 11 |
-| 05 | [Filter language and event dates](05-filter-language-event-date.md) | AFK | 04 | 13, 18 |
-| 06 | [Saved filters, tag rename and merge](06-saved-filters-tag-rename.md) | AFK | 05 | 12, 14 |
-| 07 | [Full-text search over txt, rebuildable index](07-full-text-search.md) | AFK | 04 | 15 |
-| 08 | [Markdown extraction: front matter and hashtags](08-markdown-extraction.md) | AFK | 05, 07 | 16, 18 |
-| 09 | [CSV extraction: headers and row counts](09-csv-extraction.md) | AFK | 07 | 17 |
-| 10 | [Typed links and `linked:`](10-typed-links.md) | AFK | 04 | 19, 21 |
-| 11 | [Wikilinks and relative links from Markdown](11-markdown-links.md) | HITL | 08, 10 | 20 |
-| 12 | [Versions and line diffs](12-versions-and-diff.md) | AFK | 03 | 23, 24 |
-| 13 | [Edit in `$EDITOR`](13-edit-in-editor.md) | AFK | 12 | 22 |
-| 14 | [Trash and restore](14-trash-and-restore.md) | AFK | 07, 12 | 25, 26, 27 |
-| 15 | [`mydata import <dir>`](15-import-folder.md) | AFK | 05 | 28, 29 |
-| 16 | [Freeze on-disk formats (ADR + golden files)](16-freeze-on-disk-formats.md) | HITL | 03, 12, 14 | — |
-| 17 | [M1 demo scenario](17-m1-demo-scenario.md) | HITL | all others | all M1 |
+Tracked as GitHub issues in the [M1: Single-node core](https://github.com/tanguyRa/mydata/milestone/1) milestone; these files are the source text.
+
+| # | Issue | Ticket | Type | Blocked by | Stories |
+|---|---|---|---|---|---|
+| 01 | [#1](https://github.com/tanguyRa/mydata/issues/1) | [E2E harness, `init` and `status`](01-e2e-harness-init-status.md) | AFK | — | 1, 30, 31 |
+| 02 | [#2](https://github.com/tanguyRa/mydata/issues/2) | [`put`, `get`, `show`: first item round-trip](02-put-get-show.md) | AFK | 01 | 2, 3, 6, 7 |
+| 03 | [#3](https://github.com/tanguyRa/mydata/issues/3) | [Content-defined chunking and dedup](03-chunking-and-dedup.md) | AFK | 02 | 4, 5, 30 |
+| 04 | [#4](https://github.com/tanguyRa/mydata/issues/4) | [Tags and the first `find`](04-tags-and-find.md) | AFK | 02 | 8, 9, 10, 11 |
+| 05 | [#5](https://github.com/tanguyRa/mydata/issues/5) | [Filter language and event dates](05-filter-language-event-date.md) | AFK | 04 | 13, 18 |
+| 06 | [#6](https://github.com/tanguyRa/mydata/issues/6) | [Saved filters, tag rename and merge](06-saved-filters-tag-rename.md) | AFK | 05 | 12, 14 |
+| 07 | [#7](https://github.com/tanguyRa/mydata/issues/7) | [Full-text search over txt, rebuildable index](07-full-text-search.md) | AFK | 04 | 15 |
+| 08 | [#8](https://github.com/tanguyRa/mydata/issues/8) | [Markdown extraction: front matter and hashtags](08-markdown-extraction.md) | AFK | 05, 07 | 16, 18 |
+| 09 | [#9](https://github.com/tanguyRa/mydata/issues/9) | [CSV extraction: headers and row counts](09-csv-extraction.md) | AFK | 07 | 17 |
+| 10 | [#10](https://github.com/tanguyRa/mydata/issues/10) | [Typed links and `linked:`](10-typed-links.md) | AFK | 04 | 19, 21 |
+| 11 | [#11](https://github.com/tanguyRa/mydata/issues/11) | [Wikilinks and relative links from Markdown](11-markdown-links.md) | HITL | 08, 10 | 20 |
+| 12 | [#12](https://github.com/tanguyRa/mydata/issues/12) | [Versions and line diffs](12-versions-and-diff.md) | AFK | 03 | 23, 24 |
+| 13 | [#13](https://github.com/tanguyRa/mydata/issues/13) | [Edit in `$EDITOR`](13-edit-in-editor.md) | AFK | 12 | 22 |
+| 14 | [#14](https://github.com/tanguyRa/mydata/issues/14) | [Trash and restore](14-trash-and-restore.md) | AFK | 07, 12 | 25, 26, 27 |
+| 15 | [#15](https://github.com/tanguyRa/mydata/issues/15) | [`mydata import <dir>`](15-import-folder.md) | AFK | 05 | 28, 29 |
+| 16 | [#16](https://github.com/tanguyRa/mydata/issues/16) | [Freeze on-disk formats (ADR + golden files)](16-freeze-on-disk-formats.md) | HITL | 03, 12, 14 | — |
+| 17 | [#17](https://github.com/tanguyRa/mydata/issues/17) | [M1 demo scenario](17-m1-demo-scenario.md) | HITL | all others | all M1 |
 
 ## Dependency graph
 
