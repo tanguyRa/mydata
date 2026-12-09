@@ -30,7 +30,7 @@ func (r initResult) human(w io.Writer) {
 }
 
 func runInit(e *env, args []string) (result, error) {
-	if err := parseFlags(flags("init"), args, 0); err != nil {
+	if _, err := parseFlags(flags("init"), args, 0, 0); err != nil {
 		return nil, err
 	}
 	dir, err := e.dataDirPath()
@@ -59,7 +59,7 @@ func (r statusResult) human(w io.Writer) {
 }
 
 func runStatus(e *env, args []string) (result, error) {
-	if err := parseFlags(flags("status"), args, 0); err != nil {
+	if _, err := parseFlags(flags("status"), args, 0, 0); err != nil {
 		return nil, err
 	}
 	s, err := e.openStore()
@@ -84,7 +84,7 @@ func runServe(e *env, args []string) (result, error) {
 		defaultAddr = ":" + p
 	}
 	addr := fs.String("addr", defaultAddr, "listen address")
-	if err := parseFlags(fs, args, 0); err != nil {
+	if _, err := parseFlags(fs, args, 0, 0); err != nil {
 		return nil, err
 	}
 
@@ -135,7 +135,7 @@ func (r helpResult) human(w io.Writer) {
 }
 
 func runHelp(e *env, args []string) (result, error) {
-	if err := parseFlags(flags("help"), args, 0); err != nil {
+	if _, err := parseFlags(flags("help"), args, 0, 0); err != nil {
 		return nil, err
 	}
 	var r helpResult

@@ -16,6 +16,7 @@ import (
 	"io"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/tanguy/mydata/backend/internal/store"
 )
@@ -36,6 +37,8 @@ const (
 	codeNotInitialised     = "not_initialised"
 	codeAlreadyInitialised = "already_initialised"
 	codeListenFailed       = "listen_failed"
+	codeNotFound           = "not_found"
+	codeFileError          = "file_error"
 )
 
 // Error is a failure reported to the user, with a stable machine-readable
@@ -74,6 +77,10 @@ func commands() []command {
 	return []command{
 		{name: "init", summary: "create a main storage in the data directory", run: runInit},
 		{name: "status", summary: "show the storage path, item count and bytes used", run: runStatus},
+		{name: "put", args: "<file> [--name <name>]", summary: "store a file as a new item and print its ID", run: runPut},
+		{name: "get", args: "<id> [-o <path>]", summary: "write an item's content to stdout or a file", run: runGet},
+		{name: "show", args: "<id>", summary: "show an item's metadata", run: runShow},
+		{name: "rename", args: "<id> <name>", summary: "change an item's display name", run: runRename},
 		{name: "serve", args: "[--addr host:port]", summary: "run the HTTP server", run: runServe},
 		{name: "help", summary: "show this help", run: runHelp},
 	}
@@ -119,11 +126,29 @@ func (e *env) openStore() (*store.Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s, err := store.Open(dir)
+	now, err := e.clock()
+	if err != nil {
+		return nil, err
+	}
+	s, err := store.Open(dir, store.WithClock(now))
 	if errors.Is(err, store.ErrNotInitialised) {
 		return nil, newError(codeNotInitialised, "%s is not a mydata store (run `mydata init` first)", dir)
 	}
 	return s, err
+}
+
+// clock is the wall clock: time.Now, or the fixed instant in
+// MYDATA_FAKE_NOW (RFC 3339) so scenarios get reproducible timestamps.
+func (e *env) clock() (func() time.Time, error) {
+	v := e.getenv("MYDATA_FAKE_NOW")
+	if v == "" {
+		return time.Now, nil
+	}
+	t, err := time.Parse(time.RFC3339Nano, v)
+	if err != nil {
+		return nil, usageError("MYDATA_FAKE_NOW: %v", err)
+	}
+	return func() time.Time { return t }, nil
 }
 
 // Run executes the mydata command line with args (without the program name)
@@ -198,16 +223,34 @@ func flags(name string) *flag.FlagSet {
 	return fs
 }
 
-// parseFlags parses a command's flags and rejects positional arguments
-// beyond maxArgs.
-func parseFlags(fs *flag.FlagSet, args []string, maxArgs int) error {
-	if err := fs.Parse(args); err != nil {
-		return usageError("%s: %v", fs.Name(), err)
+// parseFlags parses a command's flags, which may come before, between or
+// after its positional arguments (everything after "--" is positional), and
+// returns the positional arguments, of which there must be between min and
+// max.
+func parseFlags(fs *flag.FlagSet, args []string, min, max int) ([]string, error) {
+	var pos []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			return nil, usageError("%s: %v", fs.Name(), err)
+		}
+		rest := fs.Args()
+		if len(rest) == 0 {
+			break
+		}
+		if consumed := len(args) - len(rest); consumed > 0 && args[consumed-1] == "--" {
+			pos = append(pos, rest...)
+			break
+		}
+		pos = append(pos, rest[0])
+		args = rest[1:]
 	}
-	if fs.NArg() > maxArgs {
-		return usageError("%s: unexpected argument %q", fs.Name(), fs.Arg(maxArgs))
+	if len(pos) > max {
+		return nil, usageError("%s: unexpected argument %q", fs.Name(), pos[max])
 	}
-	return nil
+	if len(pos) < min {
+		return nil, usageError("%s: missing arguments (see `mydata help`)", fs.Name())
+	}
+	return pos, nil
 }
 
 func render(e *env, res result) {

@@ -4,22 +4,29 @@
 // Layout of a data directory (grows with later milestones):
 //
 //	mydata.json   manifest: marks the directory as a mydata store (format, role)
+//	chunks/       the chunk store (package chunk)
+//	oplog/        the operation log (package oplog)
 //
-// Chunks, the operation log and the index will live in subdirectories next
-// to the manifest; callers only ever go through this package.
+// The index will live in a subdirectory next to these; callers only ever go
+// through this package. Items are not stored: every read rebuilds the item
+// model from the operation log (package item).
 package store
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"time"
 
+	"github.com/tanguy/mydata/backend/internal/chunk"
 	"github.com/tanguy/mydata/backend/internal/item"
+	"github.com/tanguy/mydata/backend/internal/oplog"
 )
 
 // FormatVersion is the on-disk format written by Init.
@@ -38,8 +45,6 @@ var (
 	ErrNotInitialised = errors.New("data directory holds no mydata store")
 	// ErrNotFound is returned for an item ID the store does not hold.
 	ErrNotFound = errors.New("no such item")
-
-	errNotImplemented = errors.New("store: not implemented")
 )
 
 type manifest struct {
@@ -52,6 +57,8 @@ type Store struct {
 	dir      string
 	manifest manifest
 	now      func() time.Time
+	chunks   *chunk.Store
+	log      *oplog.Log
 }
 
 // Status summarises a store.
@@ -100,7 +107,7 @@ func Init(dir string, opts ...Option) (*Store, error) {
 	if err := f.Close(); err != nil {
 		return nil, fmt.Errorf("write manifest: %w", err)
 	}
-	return &Store{dir: dir, manifest: m}, nil
+	return open(dir, m, opts)
 }
 
 // Open opens the store in dir.
@@ -123,7 +130,31 @@ func Open(dir string, opts ...Option) (*Store, error) {
 	if m.Format != FormatVersion {
 		return nil, fmt.Errorf("unsupported store format %d (this binary supports %d)", m.Format, FormatVersion)
 	}
-	return &Store{dir: dir, manifest: m}, nil
+	return open(dir, m, opts)
+}
+
+func open(dir string, m manifest, opts []Option) (*Store, error) {
+	s := &Store{dir: dir, manifest: m, now: time.Now}
+	for _, o := range opts {
+		o(s)
+	}
+	var err error
+	if s.chunks, err = chunk.Open(filepath.Join(dir, "chunks")); err != nil {
+		return nil, err
+	}
+	if s.log, err = oplog.Open(filepath.Join(dir, "oplog"), s.now); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// model rebuilds the item model from the operation log.
+func (s *Store) model() (*item.Model, error) {
+	ops, err := s.log.Ops()
+	if err != nil {
+		return nil, err
+	}
+	return item.Rebuild(ops)
 }
 
 // Path is the absolute path of the data directory.
@@ -149,7 +180,11 @@ func (s *Store) Status() (Status, error) {
 	if err != nil {
 		return Status{}, fmt.Errorf("measure data directory: %w", err)
 	}
-	return Status{Path: s.dir, Role: s.manifest.Role, Items: 0, BytesUsed: used}, nil
+	m, err := s.model()
+	if err != nil {
+		return Status{}, err
+	}
+	return Status{Path: s.dir, Role: s.manifest.Role, Items: m.Len(), BytesUsed: used}, nil
 }
 
 // PutInput describes content being put as a new item.
@@ -164,15 +199,102 @@ type PutInput struct {
 // Put stores the content of r as a new item and returns it. The content
 // type is detected from the name and the content.
 func (s *Store) Put(r io.Reader, in PutInput) (item.Item, error) {
-	return item.Item{}, errNotImplemented
+	br := bufio.NewReaderSize(r, 512)
+	head, err := br.Peek(512)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return item.Item{}, err
+	}
+	contentType := detectContentType(in.Name, head)
+	cr := &countingReader{r: br}
+	ids, err := s.chunks.Put(cr)
+	if err != nil {
+		return item.Item{}, err
+	}
+	now := s.now()
+	eventDate := in.ModTime
+	if eventDate.IsZero() {
+		eventDate = now
+	}
+	id := item.NewID(now)
+	op, err := item.CreateOp(id, item.Create{
+		Name:        in.Name,
+		ContentType: contentType,
+		EventDate:   eventDate,
+		Version:     item.Version{Chunks: ids, Size: cr.n},
+	})
+	if err != nil {
+		return item.Item{}, err
+	}
+	if _, err := s.log.Append(op); err != nil {
+		return item.Item{}, err
+	}
+	return s.Item(id)
+}
+
+// textTypes refines a sniffed text/plain by extension, for text formats
+// http.DetectContentType cannot tell apart. Kept in code rather than read
+// from the system's mime.types so results do not vary between machines.
+var textTypes = map[string]string{
+	".md":       "text/markdown; charset=utf-8",
+	".markdown": "text/markdown; charset=utf-8",
+	".csv":      "text/csv; charset=utf-8",
+}
+
+func detectContentType(name string, head []byte) string {
+	t := http.DetectContentType(head)
+	if t == "text/plain; charset=utf-8" {
+		if ext, ok := textTypes[filepath.Ext(name)]; ok {
+			return ext
+		}
+	}
+	return t
+}
+
+type countingReader struct {
+	r io.Reader
+	n int64
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += int64(n)
+	return n, err
 }
 
 // Item returns the item with the given ID, or an error wrapping ErrNotFound.
-func (s *Store) Item(id string) (item.Item, error) { return item.Item{}, errNotImplemented }
+func (s *Store) Item(id string) (item.Item, error) {
+	m, err := s.model()
+	if err != nil {
+		return item.Item{}, err
+	}
+	it, ok := m.Item(id)
+	if !ok {
+		return item.Item{}, fmt.Errorf("%w: %s", ErrNotFound, id)
+	}
+	return it, nil
+}
 
 // Get writes the current content of item id to w, or returns an error
 // wrapping ErrNotFound (writing nothing).
-func (s *Store) Get(id string, w io.Writer) error { return errNotImplemented }
+func (s *Store) Get(id string, w io.Writer) error {
+	it, err := s.Item(id)
+	if err != nil {
+		return err
+	}
+	return s.chunks.Get(it.Current().Chunks, w)
+}
 
 // Rename changes the display name of item id and returns the item.
-func (s *Store) Rename(id, name string) (item.Item, error) { return item.Item{}, errNotImplemented }
+func (s *Store) Rename(id, name string) (item.Item, error) {
+	if _, err := s.Item(id); err != nil {
+		return item.Item{}, err
+	}
+	op, err := item.RenameOp(id, name)
+	if err != nil {
+		return item.Item{}, err
+	}
+	if _, err := s.log.Append(op); err != nil {
+		return item.Item{}, err
+	}
+	return s.Item(id)
+}

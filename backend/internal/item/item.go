@@ -5,22 +5,33 @@
 // Operation kinds defined here (the log's Op.Kind):
 //   - item.create: a new item with its first version
 //   - item.rename: a new display name (last writer, by HLC, wins)
+//
+// Operation bodies are JSON (createBody, renameBody); chunk IDs are hex.
+// Unknown kinds are skipped, so an older binary can rebuild a log written
+// by a newer one.
 package item
 
 import (
-	"errors"
+	"crypto/rand"
+	"encoding/json"
+	"fmt"
+	"sort"
 	"time"
 
 	"github.com/tanguy/mydata/backend/internal/chunk"
 	"github.com/tanguy/mydata/backend/internal/oplog"
 )
 
-var errNotImplemented = errors.New("item: not implemented")
+// Operation kinds.
+const (
+	KindCreate = "item.create"
+	KindRename = "item.rename"
+)
 
 // Version is one immutable state of an item's content.
 type Version struct {
-	Chunks []chunk.ID
-	Size   int64
+	Chunks []chunk.ID `json:"chunks"`
+	Size   int64      `json:"size"`
 }
 
 // Item is the unit of user data.
@@ -36,11 +47,44 @@ type Item struct {
 }
 
 // Current is the item's latest version.
-func (it Item) Current() Version { return Version{} }
+func (it Item) Current() Version {
+	if len(it.Versions) == 0 {
+		return Version{}
+	}
+	return it.Versions[len(it.Versions)-1]
+}
+
+// crockford is the ULID alphabet (Crockford's base32).
+const crockford = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
 // NewID returns a new item ID: a ULID (26 Crockford base32 characters)
 // whose time part is now, so IDs sort by creation time.
-func NewID(now time.Time) string { return "" }
+func NewID(now time.Time) string {
+	// 128 bits: 48-bit Unix milliseconds, then 80 random bits.
+	var b [16]byte
+	ms := uint64(now.UnixMilli())
+	for i := 0; i < 6; i++ {
+		b[i] = byte(ms >> (40 - 8*i))
+	}
+	if _, err := rand.Read(b[6:]); err != nil {
+		panic(fmt.Sprintf("item: read random: %v", err)) // crypto/rand does not fail on supported platforms
+	}
+	// Encode 130 bits (2 leading zero bits + 128) as 26 groups of 5 bits.
+	var out [26]byte
+	for i := 0; i < 26; i++ {
+		bit := i*5 - 2 // position of the group's first bit in b
+		var v int
+		for j := 0; j < 5; j++ {
+			p := bit + j
+			v <<= 1
+			if p >= 0 && b[p/8]&(0x80>>(p%8)) != 0 {
+				v |= 1
+			}
+		}
+		out[i] = crockford[v]
+	}
+	return string(out[:])
+}
 
 // Create describes a new item.
 type Create struct {
@@ -50,21 +94,96 @@ type Create struct {
 	Version     Version
 }
 
+type createBody struct {
+	Name        string    `json:"name"`
+	ContentType string    `json:"content_type"`
+	EventDate   time.Time `json:"event_date"`
+	Version     Version   `json:"version"`
+}
+
+type renameBody struct {
+	Name string `json:"name"`
+}
+
+func newOp(kind, id string, body any) (oplog.Op, error) {
+	b, err := json.Marshal(body)
+	if err != nil {
+		return oplog.Op{}, fmt.Errorf("item: encode %s: %w", kind, err)
+	}
+	return oplog.Op{Kind: kind, Item: id, Body: b}, nil
+}
+
 // CreateOp returns the operation creating item id; the log stamps its HLC.
-func CreateOp(id string, c Create) (oplog.Op, error) { return oplog.Op{}, errNotImplemented }
+func CreateOp(id string, c Create) (oplog.Op, error) {
+	return newOp(KindCreate, id, createBody{Name: c.Name, ContentType: c.ContentType, EventDate: c.EventDate.UTC(), Version: c.Version})
+}
 
 // RenameOp returns the operation renaming item id.
-func RenameOp(id, name string) (oplog.Op, error) { return oplog.Op{}, errNotImplemented }
+func RenameOp(id, name string) (oplog.Op, error) {
+	return newOp(KindRename, id, renameBody{Name: name})
+}
 
 // Model is the set of items derived from an operation log.
-type Model struct{}
+type Model struct {
+	items map[string]*Item
+}
 
 // Rebuild applies ops in HLC order (whatever their order in the slice).
 // Operations on items that were never created are ignored.
-func Rebuild(ops []oplog.Op) (*Model, error) { return &Model{}, errNotImplemented }
+func Rebuild(ops []oplog.Op) (*Model, error) {
+	sorted := append([]oplog.Op(nil), ops...)
+	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].HLC.Less(sorted[j].HLC) })
+	m := &Model{items: map[string]*Item{}}
+	for _, op := range sorted {
+		if err := m.apply(op); err != nil {
+			return nil, err
+		}
+	}
+	return m, nil
+}
+
+func (m *Model) apply(op oplog.Op) error {
+	switch op.Kind {
+	case KindCreate:
+		if _, ok := m.items[op.Item]; ok {
+			return nil // an item is created once; replays are no-ops
+		}
+		var b createBody
+		if err := json.Unmarshal(op.Body, &b); err != nil {
+			return fmt.Errorf("item: decode %s of %s: %w", op.Kind, op.Item, err)
+		}
+		m.items[op.Item] = &Item{
+			ID:          op.Item,
+			Name:        b.Name,
+			ContentType: b.ContentType,
+			EventDate:   b.EventDate,
+			Created:     op.HLC.Time(),
+			Versions:    []Version{b.Version},
+		}
+	case KindRename:
+		it, ok := m.items[op.Item]
+		if !ok {
+			return nil
+		}
+		var b renameBody
+		if err := json.Unmarshal(op.Body, &b); err != nil {
+			return fmt.Errorf("item: decode %s of %s: %w", op.Kind, op.Item, err)
+		}
+		it.Name = b.Name
+	}
+	return nil
+}
 
 // Item returns the item with the given ID.
-func (m *Model) Item(id string) (Item, bool) { return Item{}, false }
+func (m *Model) Item(id string) (Item, bool) {
+	it, ok := m.items[id]
+	if !ok {
+		return Item{}, false
+	}
+	c := *it
+	c.Versions = append([]Version(nil), it.Versions...)
+	return c, true
+}
 
 // Len is the number of items.
-func (m *Model) Len() int { return 0 }
+func (m *Model) Len() int { return len(m.items) }
