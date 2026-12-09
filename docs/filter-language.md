@@ -83,10 +83,11 @@ The keys `tag`, `date`, `linked`, `links-to`, `linked-from`, `column` and
 When a `.csv` file is put (content type `text/csv`), its header and data
 row count are recorded on the version (`columns` and `rows` in
 `show --json`). The delimiter is detected (`,` `;` or tab); quoted fields
-may hold delimiters and newlines. A CSV that does not parse (say an
-unterminated quote, or a row with the wrong number of fields) is stored
-all the same; `show` reports the problem (`parse_error`) and it has no
-columns or rows.
+may hold delimiters and newlines; a row with more or fewer fields than
+the header still counts. A CSV that does not parse (say an unterminated
+quote, a bare `"` in an unquoted field, or a header over 64 KiB) is stored
+all the same and its cells are still full-text searched; `show` reports
+the problem (`parse_error`) and it has no columns or rows.
 
 - `column:<name>` matches CSVs whose header has that column, ignoring case
   and surrounding spaces: `column:email` matches `Email`. Quote a name

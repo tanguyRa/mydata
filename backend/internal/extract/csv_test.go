@@ -1,6 +1,7 @@
 package extract_test
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -70,10 +71,39 @@ func TestCSVDropsAByteOrderMark(t *testing.T) {
 	}
 }
 
+func TestRaggedRowsAreRows(t *testing.T) {
+	// Real-world files often drop trailing empty fields: still a table.
+	tb := parseCSV(t, "name,email,city\nAlice,alice@example.com\nBob,bob@example.com,Lyon,extra\n")
+	if !slices.Equal(tb.Columns, []string{"name", "email", "city"}) || tb.Rows != 2 {
+		t.Errorf("CSV = %+v; want [name email city] 2 rows", tb)
+	}
+}
+
+func TestLatin1ColumnNames(t *testing.T) {
+	// A spreadsheet export in Windows-1252: Prénom, Société.
+	tb := parseCSV(t, "Pr\xe9nom;Soci\xe9t\xe9\nZo\xeb;ACME\n")
+	if !slices.Equal(tb.Columns, []string{"Prénom", "Société"}) {
+		t.Errorf("CSV columns = %q; want [Prénom Société]", tb.Columns)
+	}
+}
+
+func TestOversizedRecordsAreAnError(t *testing.T) {
+	long := strings.Repeat("x", 5<<20)
+	for name, in := range map[string]string{
+		"header":               strings.Repeat("col,", 20000) + "last\n1\n",
+		"unterminated quote":   "name,note\nAlice,\"" + long + "\n",
+		"one huge data record": "name\n" + long + "\n",
+	} {
+		if _, err := extract.CSV([]byte(in)); !errors.Is(err, extract.ErrRecordTooLarge) {
+			t.Errorf("%s: CSV error = %v, want ErrRecordTooLarge", name, err)
+		}
+	}
+}
+
 func TestMalformedCSVIsAnError(t *testing.T) {
 	for _, in := range []string{
 		"name,email\nAlice,\"unterminated\nBob,bob@example.com\n",
-		"name,email,city\nAlice,alice@example.com\nBob,bob@example.com,Lyon,extra,fields\n",
+		"name,size\nscreen,15\" wide\n",
 	} {
 		if tb, err := extract.CSV([]byte(in)); err == nil {
 			t.Errorf("CSV(%q) = %+v, nil; want a parse error", in, tb)

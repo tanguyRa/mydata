@@ -29,7 +29,8 @@ func columnCondition(t query.Term) (string, []any, error) {
 }
 
 // rowsCondition matches `rows:[op]N`: CSVs whose row count compares to N.
-// An item without a row count (NULL) never matches, also under a NOT.
+// An item without a row count (NULL: not a parsed CSV) never matches it,
+// so a negated rows: term takes such items in.
 func rowsCondition(t query.Term) (string, []any, error) {
 	op, n := "=", t.Value
 	for _, o := range []string{">=", "<=", ">", "<"} {
