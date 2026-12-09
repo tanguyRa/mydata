@@ -1,0 +1,47 @@
+name: a 20 MiB binary with a small change as v2 grows stored bytes by only a few chunks
+description: >
+  Ticket M1-12, acceptance criterion 5 (reuses M1-03). The new version
+  shares all but a few chunks with the previous one. diff on a binary item
+  reports it is binary rather than printing lines.
+devices: [a]
+generate:
+  - {path: big.bin, size: 20MiB, seed: 2}
+  - path: big-edited.bin
+    copy_of: big.bin
+    patch: {offset: 10MiB, size: 1KiB, seed: 3}
+steps:
+  - args: [init]
+  - args: [--json, put, big.bin]
+    capture: {id: id}
+  - args: [--json, status]
+    capture: {stored1: stored_bytes, chunks1: chunks}
+
+  - name: put the edited copy as v2
+    args: [--json, put, big-edited.bin, --item, "${id}"]
+    expect:
+      json: {id: "${id}", versions: 2, size: 20971520, unchanged: false}
+  - name: stored bytes grow by at most ~3 chunks' worth
+    args: [--json, status]
+    expect:
+      json: {items: 1, logical_bytes: 20971520}
+      json_num:
+        stored_bytes: "<= ${stored1} + 3MiB + 4KiB"
+        chunks: "<= ${chunks1} + 3"
+
+  - name: both versions round-trip byte-identical
+    args: [get, "${id}", --version, "1", -o, v1.out]
+    expect:
+      files:
+        - {path: v1.out, same_as: big.bin}
+  - args: [get, "${id}", -o, v2.out]
+    expect:
+      files:
+        - {path: v2.out, same_as: big-edited.bin}
+
+  - name: diff of a binary item says it is binary
+    args: [diff, "${id}"]
+    expect:
+      stdout_contains: [binary]
+  - args: [--json, diff, "${id}"]
+    expect:
+      json: {from: 1, to: 2, binary: true}

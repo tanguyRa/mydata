@@ -1,0 +1,77 @@
+name: find linked, links-to and linked-from
+description: >
+  Ticket M1-10, acceptance criterion 2 (user story 21). After A -> B:
+  `linked:<B>` (either direction) returns A, `links-to:<B>` returns A,
+  `linked-from:<B>` returns nothing (B links to nothing).
+devices: [a]
+fixtures: fixtures
+steps:
+  - args: [init]
+  - args: [--json, put, alpha.md]
+    capture: {a: id}
+  - args: [--json, put, beta.md]
+    capture: {b: id}
+  - args: [--json, put, gamma.txt]
+    capture: {c: id}
+
+  - name: nothing is linked yet
+    args: [--json, find, "linked:${b}"]
+    expect:
+      json_len: {.: 0}
+
+  - args: [link, "${a}", "${b}"]
+
+  - name: linked:B returns A
+    args: [--json, find, "linked:${b}"]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${a}", name: alpha.md}]}
+  - name: links-to:B returns A
+    args: [--json, find, "links-to:${b}"]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${a}"}]}
+  - name: linked-from:B returns nothing
+    args: [--json, find, "linked-from:${b}"]
+    expect:
+      json_len: {.: 0}
+
+  - name: from the other end, linked:A returns B
+    args: [--json, find, "linked:${a}"]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${b}"}]}
+  - name: linked-from:A returns B
+    args: [--json, find, "linked-from:${a}"]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${b}"}]}
+  - name: links-to:A returns nothing
+    args: [--json, find, "links-to:${a}"]
+    expect:
+      json_len: {.: 0}
+
+  - name: linked terms AND with tag terms
+    args: [tag, "${a}", work]
+  - args: [--json, find, "linked:${b}", tag:work]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${a}"}]}
+  - args: [--json, find, "linked:${b}", ext:txt]
+    expect:
+      json_len: {.: 0}
+
+  - name: link terms combine with or, negation and groups (filter language)
+    args: [--json, find, "-linked:${b}"]
+    expect:
+      json_len: {.: 2}
+      json_contains: {.: [{id: "${b}"}, {id: "${c}"}]}
+  - args: [--json, find, "(linked-from:${a} or tag:work) -ext:txt"]
+    expect:
+      json_len: {.: 2}
+      json_contains: {.: [{id: "${a}"}, {id: "${b}"}]}
+
+  - name: the human find lists the linked item
+    args: [find, "linked:${b}"]
+    expect:
+      stdout_regex: ['^${a}\s+alpha\.md']

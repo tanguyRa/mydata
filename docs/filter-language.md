@@ -1,6 +1,6 @@
 # Filter language
 
-The filter language selects items by tags, system tags and event date. It is
+The filter language selects items by tags, system tags, links and event date. It is
 what `mydata find` takes (its arguments are joined with single spaces and
 read as one filter), and what saved filters, `pin`, `archive` and the web UI
 will take. The parser is package `backend/internal/query`; the index
@@ -50,10 +50,20 @@ word     = bare without ":"
 | `tag:<path>` | a user or system tag equal to `<path>` or below it: `tag:work` matches `work` and `work/clientA`, not `workshop` |
 | `<key>:<value>` | the exact `key:value` tag, user or system: `client:acme`, `type:pdf`, `ext:md`, `source:cli` |
 | `date:<range>` | the item's event date (below) |
+| `links-to:<id>[/<type>]` | items with a link to item `<id>` |
+| `linked-from:<id>[/<type>]` | items item `<id>` links to |
+| `linked:<id>[/<type>]` | items linked to or from `<id>` (either direction) |
 | `word`, `"a phrase"` | full-text terms: parsed, but not run yet (an `invalid_term` error until full-text search lands) |
 
-Values are normalised like tags (surrounding `/` and whitespace removed) and
-matched case-sensitively.
+Tag values are normalised like tags (surrounding `/` and whitespace removed)
+and matched case-sensitively. Link terms match the item ID exactly; the
+optional `/<type>` keeps only links of that type (`references`,
+`attachment-of`, ...): `linked:01J.../attachment-of`. Like any term they can
+be negated and grouped: `-linked:<id>`, `(links-to:<a> or links-to:<b>)`.
+
+The keys `tag`, `date`, `linked`, `links-to` and `linked-from` have their own
+meaning here, so no tag can use them as its key (`mydata tag` rejects
+`date:x`).
 
 ## Dates
 

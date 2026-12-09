@@ -14,8 +14,10 @@
 //     punctuation) except whitespace and control characters;
 //   - a tag empty after normalisation, or with an empty key (`:acme`) or
 //     value (`client:`) is invalid;
-//   - the key `tag` is reserved, because `tag:<path>` is the find term for
-//     hierarchical tags.
+//   - the keys of filter terms with their own meaning are reserved, so no
+//     tag is unfindable: `tag` (`tag:<path>` is the hierarchical tag term),
+//     `date` (the event date term) and the link terms `linked`, `links-to`
+//     and `linked-from`.
 //
 // System tags are derived on put and kept apart from user tags: `type:`
 // (text, markdown, csv, pdf, image, binary), `ext:` (the file's lowercased
@@ -54,6 +56,17 @@ const (
 // KeyTag is the reserved key of the hierarchical find term `tag:<path>`.
 const KeyTag = "tag"
 
+// reserved holds the keys a tag cannot have: filter terms with these keys
+// mean something else (packages query and index), so such a tag could not
+// be found.
+var reserved = map[string]bool{
+	KeyTag:        true,
+	"date":        true,
+	"linked":      true,
+	"links-to":    true,
+	"linked-from": true,
+}
+
 // Normalize returns the canonical form of a user-supplied tag, or an error
 // wrapping ErrInvalid.
 func Normalize(raw string) (string, error) {
@@ -81,8 +94,8 @@ func Normalize(raw string) (string, error) {
 		if key == "" || value == "" {
 			return "", fmt.Errorf("%w %q: empty key or value", ErrInvalid, raw)
 		}
-		if key == KeyTag {
-			return "", fmt.Errorf("%w %q: the key %q is reserved", ErrInvalid, raw, KeyTag)
+		if reserved[key] {
+			return "", fmt.Errorf("%w %q: the key %q is reserved for find terms", ErrInvalid, raw, key)
 		}
 	}
 	return t, nil

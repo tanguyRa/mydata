@@ -36,6 +36,21 @@ func TestNormalizeRejectsMalformedTags(t *testing.T) {
 	}
 }
 
+// Filter terms with these keys mean something else, so a tag with one of
+// them could never be found.
+func TestNormalizeRejectsReservedKeys(t *testing.T) {
+	for _, raw := range []string{"tag:x", "date:2024", "linked:01J", "links-to:01J", "linked-from:01J/references"} {
+		if got, err := tag.Normalize(raw); !errors.Is(err, tag.ErrInvalid) {
+			t.Errorf("Normalize(%q) = %q, %v; want ErrInvalid", raw, got, err)
+		}
+	}
+	for _, raw := range []string{"dates:x", "linker:x", "work/linked:x"} {
+		if _, err := tag.Normalize(raw); err != nil {
+			t.Errorf("Normalize(%q): %v, want it allowed", raw, err)
+		}
+	}
+}
+
 func TestIsSystem(t *testing.T) {
 	for tg, want := range map[string]bool{
 		"type:markdown": true,

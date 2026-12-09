@@ -1,0 +1,87 @@
+name: link and unlink errors
+description: >
+  Ticket M1-10, acceptance criterion 5. Linking to (or from) an unknown ID
+  exits non-zero with not_found and records nothing; bad arguments are
+  usage errors (exit 2); a type with whitespace is invalid_link_type; a
+  link term without an ID is invalid_term.
+devices: [a]
+fixtures: fixtures
+steps:
+  - name: link needs a store
+    args: [--json, link, a, b]
+    expect:
+      exit: nonzero
+      json: {error.code: not_initialised}
+
+  - args: [init]
+  - args: [--json, put, alpha.md]
+    capture: {a: id}
+  - args: [--json, put, beta.md]
+    capture: {b: id}
+
+  - name: linking to does-not-exist fails with not_found
+    args: [--json, link, "${a}", does-not-exist]
+    expect:
+      exit: nonzero
+      json: {error.code: not_found}
+      json_present: [error.message]
+  - name: linking from an unknown ID fails with not_found
+    args: [--json, link, does-not-exist, "${a}"]
+    expect:
+      exit: nonzero
+      json: {error.code: not_found}
+  - name: unlinking an unknown ID fails with not_found
+    args: [--json, unlink, "${a}", does-not-exist]
+    expect:
+      exit: nonzero
+      json: {error.code: not_found}
+  - name: the human error names the missing ID
+    args: [link, "${a}", does-not-exist]
+    expect:
+      exit: nonzero
+      stderr_contains: [does-not-exist]
+  - name: nothing was linked
+    args: [--json, show, "${a}"]
+    expect:
+      json_len: {links.outgoing: 0, links.incoming: 0}
+
+  - name: link needs two IDs
+    args: [--json, link, "${a}"]
+    expect:
+      exit: 2
+      json: {error.code: usage}
+  - args: [--json, unlink, "${a}"]
+    expect:
+      exit: 2
+      json: {error.code: usage}
+  - args: [--json, link, "${a}", "${b}", extra]
+    expect:
+      exit: 2
+      json: {error.code: usage}
+
+  - name: a type with whitespace is invalid
+    args: [--json, link, "${a}", "${b}", --type, "two words"]
+    expect:
+      exit: nonzero
+      json: {error.code: invalid_link_type}
+  - name: an empty type is invalid
+    args: [--json, link, "${a}", "${b}", --type, ""]
+    expect:
+      exit: nonzero
+      json: {error.code: invalid_link_type}
+
+  - name: a link term without an ID is invalid
+    # An empty value does not parse (bad_filter, as for any key:); a value
+    # with a type but no ID parses and is rejected as a term.
+    args: [--json, find, "linked:"]
+    expect:
+      exit: nonzero
+      json: {error.code: bad_filter}
+  - args: [--json, find, "linked:/references"]
+    expect:
+      exit: nonzero
+      json: {error.code: invalid_term}
+  - args: [--json, find, "links-to:${b}/"]
+    expect:
+      exit: nonzero
+      json: {error.code: invalid_term}

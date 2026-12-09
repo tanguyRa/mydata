@@ -133,7 +133,7 @@ func (r helpResult) human(w io.Writer) {
 	fmt.Fprintln(w, "\nThe data directory is --data-dir, else $MYDATA_HOME, else ~/.mydata.")
 	fmt.Fprintln(w, "\nCommands:")
 	for _, c := range r.Commands {
-		fmt.Fprintf(w, "  %-28s %s\n", strings.TrimSpace(c.Name+" "+c.Args), c.Summary)
+		fmt.Fprintf(w, "  %-34s %s\n", strings.TrimSpace(c.Name+" "+c.Args), c.Summary)
 	}
 }
 

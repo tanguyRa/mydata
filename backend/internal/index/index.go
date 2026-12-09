@@ -9,12 +9,17 @@
 //   - <key>:<value> matches that exact key:value tag, user or system
 //     (`client:acme`, `type:markdown`, `ext:pdf`)
 //   - date: matches the event date (items.event_date) in a range
+//   - links-to:<id>[/<type>]    items with a link to <id>
+//   - linked-from:<id>[/<type>] items <id> links to
+//   - linked:<id>[/<type>]      either direction
+//     The optional /<type> keeps only links of that type
+//     (`linked:01J.../attachment-of`); IDs hold no `/`.
 //
 // Keys with their own meaning are dispatched through termConditions;
 // full-text terms are not run yet (ErrInvalidTerm).
 //
-// Terms are normalised like tags (package tag) and matched literally and
-// case-sensitively.
+// Tag terms are normalised like tags (package tag) and matched literally
+// and case-sensitively; link terms match the ID and type exactly.
 //
 // Storage: one SQLite database, index.db, in the index directory (pure-Go
 // driver modernc.org/sqlite). Schema (version in meta; a database with
@@ -24,6 +29,7 @@
 //	items(rowid, id, name, content_type, size, event_date, created)
 //	                             indexed on event_date for date: ranges
 //	item_tags(tag, item, system) one row per tag an item carries
+//	links(src, dst, type)        one row per link, by item ID
 //
 // items keeps an integer rowid so a full-text table can later use it as an
 // external-content key; dates are Unix nanoseconds so filters can compare
@@ -48,7 +54,9 @@ import (
 
 // schemaVersion is bumped whenever the schema changes; the index is then
 // rebuilt rather than migrated.
-const schemaVersion = "2"
+// 2: the links table.
+// 3: the items_event_date index (date: terms).
+const schemaVersion = "3"
 
 const fileName = "index.db"
 
@@ -89,6 +97,13 @@ CREATE TABLE item_tags (
 ) WITHOUT ROWID;
 CREATE INDEX item_tags_item ON item_tags(item);
 CREATE INDEX items_event_date ON items(event_date);
+CREATE TABLE links (
+	src  TEXT NOT NULL,
+	dst  TEXT NOT NULL,
+	type TEXT NOT NULL,
+	PRIMARY KEY (src, dst, type)
+) WITHOUT ROWID;
+CREATE INDEX links_dst ON links(dst, src);
 `
 
 // Open opens the index stored in dir, creating dir and an empty index if
@@ -192,7 +207,7 @@ func (ix *Index) ReplaceAt(items []item.Item, position string) error {
 		return fmt.Errorf("index: replace: %w", err)
 	}
 	defer tx.Rollback()
-	for _, q := range []string{`DELETE FROM item_tags`, `DELETE FROM items`} {
+	for _, q := range []string{`DELETE FROM links`, `DELETE FROM item_tags`, `DELETE FROM items`} {
 		if _, err := tx.Exec(q); err != nil {
 			return fmt.Errorf("index: replace: %w", err)
 		}
@@ -207,6 +222,11 @@ func (ix *Index) ReplaceAt(items []item.Item, position string) error {
 		return fmt.Errorf("index: replace: %w", err)
 	}
 	defer insTag.Close()
+	insLink, err := tx.Prepare(`INSERT OR IGNORE INTO links(src, dst, type) VALUES (?, ?, ?)`)
+	if err != nil {
+		return fmt.Errorf("index: replace: %w", err)
+	}
+	defer insLink.Close()
 	for _, it := range items {
 		res, err := insItem.Exec(it.ID, it.Name, it.ContentType, it.Current().Size, it.EventDate.UnixNano(), it.Created.UnixNano())
 		if err != nil {
@@ -224,6 +244,11 @@ func (ix *Index) ReplaceAt(items []item.Item, position string) error {
 				if _, err := insTag.Exec(t, rowid, list.system); err != nil {
 					return fmt.Errorf("index: replace %s: %w", it.ID, err)
 				}
+			}
+		}
+		for _, l := range it.LinksOut {
+			if _, err := insLink.Exec(l.From, l.To, l.Type); err != nil {
+				return fmt.Errorf("index: replace %s: %w", it.ID, err)
 			}
 		}
 	}

@@ -82,10 +82,12 @@ func join[E query.Expr](es []E, op string) (string, []any, error) {
 }
 
 // termConditions runs the terms whose key has its own meaning; any other
-// `key:value` term is tagValueCondition. New keys (`linked:`, ...) plug in
-// here.
+// `key:value` term is tagValueCondition. New keys plug in here.
 var termConditions = map[string]func(query.Term) (string, []any, error){
-	tag.KeyTag: tagCondition,
+	tag.KeyTag:    tagCondition,
+	keyLinked:     linkCondition,
+	keyLinksTo:    linkCondition,
+	keyLinkedFrom: linkCondition,
 }
 
 const hasTag = `EXISTS (SELECT 1 FROM item_tags t WHERE t.item = items.rowid AND `

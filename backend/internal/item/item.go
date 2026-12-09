@@ -5,15 +5,20 @@
 // Operation kinds defined here (the log's Op.Kind):
 //   - item.create: a new item with its first version
 //   - item.rename: a new display name (last writer, by HLC, wins)
+//   - item.version: a new current version of an existing item
 //   - item.tag / item.untag: add or remove user tags (an add/remove set)
 //   - item.set_date: set or clear the user's event date override (last
 //     writer, by HLC, wins; clearing restores the date from item.create)
+//   - item.link / item.unlink: add or remove a typed link to another item
+//     (an add/remove set keyed by target and type; filed under the source)
 //
-// Operation bodies are JSON (createBody, renameBody, tagsBody); chunk IDs
-// are hex. System tags travel in item.create: they are derived once, on put.
+// Operation bodies are JSON (createBody, renameBody, Version, tagsBody);
+// chunk IDs are hex. System tags travel in item.create: they are derived
+// once, on put (a later version keeps them).
 // User tags are an add/remove set (ADR-0004): replayed in HLC order, the
 // latest of a tag's item.tag and item.untag decides whether the item
 // carries it.
+//
 // Unknown kinds are skipped, so an older binary can rebuild a log written
 // by a newer one.
 package item
@@ -33,14 +38,33 @@ import (
 const (
 	KindCreate = "item.create"
 	KindRename = "item.rename"
-	KindTag    = "item.tag"
-	KindUntag  = "item.untag"
+	// KindVersion appends a version (body: a Version) to an existing item.
+	KindVersion = "item.version"
+	KindTag     = "item.tag"
+	KindUntag   = "item.untag"
 )
 
 // Version is one immutable state of an item's content.
 type Version struct {
 	Chunks []chunk.ID `json:"chunks"`
 	Size   int64      `json:"size"`
+	// Created is the wall time of the operation that added the version; it
+	// is not part of operation bodies (Rebuild sets it from the op's HLC).
+	Created time.Time `json:"-"`
+}
+
+// SameContent reports whether v and o hold the same bytes. Chunking is
+// deterministic, so equal content always has equal chunk lists.
+func (v Version) SameContent(o Version) bool {
+	if v.Size != o.Size || len(v.Chunks) != len(o.Chunks) {
+		return false
+	}
+	for i := range v.Chunks {
+		if v.Chunks[i] != o.Chunks[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // Item is the unit of user data.
@@ -60,6 +84,10 @@ type Item struct {
 	Tags []string
 	// SystemTags are the system tags derived on put, sorted.
 	SystemTags []string
+	// LinksOut are the links from this item, LinksIn those to it; each
+	// sorted by type, then by the other item's ID.
+	LinksOut []Link
+	LinksIn  []Link
 }
 
 // Current is the item's latest version.
@@ -151,6 +179,12 @@ func RenameOp(id, name string) (oplog.Op, error) {
 	return newOp(KindRename, id, renameBody{Name: name})
 }
 
+// VersionOp returns the operation adding v as the new current version of
+// item id.
+func VersionOp(id string, v Version) (oplog.Op, error) {
+	return newOp(KindVersion, id, v)
+}
+
 // TagOp returns the operation adding user tags (already normalised) to
 // item id.
 func TagOp(id string, tags []string) (oplog.Op, error) {
@@ -165,29 +199,33 @@ func UntagOp(id string, tags []string) (oplog.Op, error) {
 // Model is the set of items derived from an operation log.
 type Model struct {
 	items map[string]*entry
+	links map[Link]bool // the replayed link set, ends not yet checked
 }
 
-// entry is an item being rebuilt: its user tags are kept as a set, and
-// the event date it was created with is kept to be restored when an
-// override is cleared.
+// entry is an item being rebuilt: its user tags and links are kept as
+// sets, and the event date it was created with is kept to be restored when
+// an override is cleared.
 type entry struct {
 	Item
 	tags       map[string]bool
+	out, in    map[Link]bool
 	baseDate   time.Time
 	baseSource string
 }
 
 // Rebuild applies ops in HLC order (whatever their order in the slice).
-// Operations on items that were never created are ignored.
+// Operations on items that were never created are ignored; for links,
+// "never created" is judged after the whole log is replayed.
 func Rebuild(ops []oplog.Op) (*Model, error) {
 	sorted := append([]oplog.Op(nil), ops...)
 	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].HLC.Less(sorted[j].HLC) })
-	m := &Model{items: map[string]*entry{}}
+	m := &Model{items: map[string]*entry{}, links: map[Link]bool{}}
 	for _, op := range sorted {
 		if err := m.apply(op); err != nil {
 			return nil, err
 		}
 	}
+	m.attachLinks()
 	return m, nil
 }
 
@@ -205,6 +243,8 @@ func (m *Model) apply(op oplog.Op) error {
 		if source == "" {
 			source = DateSourceMtime
 		}
+		v := b.Version
+		v.Created = op.HLC.Time()
 		m.items[op.Item] = &entry{Item: Item{
 			ID:              op.Item,
 			Name:            b.Name,
@@ -212,9 +252,10 @@ func (m *Model) apply(op oplog.Op) error {
 			EventDate:       b.EventDate,
 			EventDateSource: source,
 			Created:         op.HLC.Time(),
-			Versions:        []Version{b.Version},
+			Versions:        []Version{v},
 			SystemTags:      b.SystemTags,
-		}, tags: map[string]bool{}, baseDate: b.EventDate, baseSource: source}
+		}, tags: map[string]bool{}, out: map[Link]bool{}, in: map[Link]bool{},
+			baseDate: b.EventDate, baseSource: source}
 	case KindRename:
 		it, ok := m.items[op.Item]
 		if !ok {
@@ -225,6 +266,17 @@ func (m *Model) apply(op oplog.Op) error {
 			return fmt.Errorf("item: decode %s of %s: %w", op.Kind, op.Item, err)
 		}
 		it.Name = b.Name
+	case KindVersion:
+		it, ok := m.items[op.Item]
+		if !ok {
+			return nil
+		}
+		var v Version
+		if err := json.Unmarshal(op.Body, &v); err != nil {
+			return fmt.Errorf("item: decode %s of %s: %w", op.Kind, op.Item, err)
+		}
+		v.Created = op.HLC.Time()
+		it.Versions = append(it.Versions, v)
 	case KindTag, KindUntag:
 		it, ok := m.items[op.Item]
 		if !ok {
@@ -251,6 +303,8 @@ func (m *Model) apply(op oplog.Op) error {
 			return fmt.Errorf("item: decode %s of %s: %w", op.Kind, op.Item, err)
 		}
 		it.applySetDate(b)
+	case KindLink, KindUnlink:
+		return m.applyLink(op)
 	}
 	return nil
 }
@@ -274,6 +328,8 @@ func (e *entry) snapshot() Item {
 		c.Tags = append(c.Tags, t)
 	}
 	sort.Strings(c.Tags)
+	c.LinksOut = sortedLinks(e.out, true)
+	c.LinksIn = sortedLinks(e.in, false)
 	return c
 }
 

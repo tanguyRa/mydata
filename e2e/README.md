@@ -31,14 +31,15 @@ Any implementation that honours the CLI contract below can be checked.
   directory, passed as `MYDATA_HOME`, and its own `HOME`.
 - Commands run in the scenario's **working directory**, which starts empty
   or as a copy of the scenario's fixtures.
-- Inherited `MYDATA_*`, `HOME` and `EDITOR` variables are removed; only what
-  the scenario sets is visible (`MYDATA_FAKE_NOW`, `EDITOR`, ...).
+- Inherited `MYDATA_*`, `HOME`, `EDITOR` and `VISUAL` variables are removed; only what
+  the scenario sets is visible (`MYDATA_FAKE_NOW`, `EDITOR`, `VISUAL`, ...).
 
 ## Scenario format
 
 ```yaml
 name: init twice fails with already_initialised   # required
 description: free text                            # optional
+pending: needs M1-08 hashtags   # optional; the suite skips the scenario with this reason
 devices: [a, b]           # required; each gets its own data dir
 fixtures: fixtures/mail   # optional; dir relative to this file, copied into the working dir
 env:                      # optional; environment for every step (a step's env overrides it)

@@ -71,8 +71,13 @@ func (r itemResult) human(w io.Writer) {
 	fmt.Fprintf(w, "Chunks:       %d\n", r.Chunks)
 }
 
-// putResult prints only the new ID in human mode, so scripts can capture it.
-type putResult struct{ itemResult }
+// putResult prints only the item's ID in human mode, so scripts can
+// capture it. Unchanged reports a put --item of the current content,
+// which adds no version.
+type putResult struct {
+	itemResult
+	Unchanged bool `json:"unchanged"`
+}
 
 func (r putResult) human(w io.Writer) { fmt.Fprintln(w, r.ID) }
 
@@ -89,9 +94,13 @@ func itemError(err error, id string) error {
 func runPut(e *env, args []string) (result, error) {
 	fs := flags("put")
 	name := fs.String("name", "", "display name (default: the file's base name)")
+	itemID := fs.String("item", "", "store the file as a new version of this item")
 	pos, err := parseFlags(fs, args, 1, 1)
 	if err != nil {
 		return nil, err
+	}
+	if *itemID != "" && *name != "" {
+		return nil, usageError("put: --name cannot be used with --item (a new version keeps the item's name; use rename)")
 	}
 	s, err := e.openStore()
 	if err != nil {
@@ -110,6 +119,9 @@ func runPut(e *env, args []string) (result, error) {
 	if !info.Mode().IsRegular() {
 		return nil, newError(codeFileError, "%s is not a regular file", path)
 	}
+	if *itemID != "" {
+		return putVersion(e, s, *itemID, f)
+	}
 	in := store.PutInput{Name: *name, ModTime: info.ModTime(), FileName: filepath.Base(path), Source: tag.SourceCLI}
 	if in.Name == "" {
 		in.Name = filepath.Base(path)
@@ -118,7 +130,7 @@ func runPut(e *env, args []string) (result, error) {
 	if err != nil {
 		return nil, err
 	}
-	return putResult{newItemResult(it)}, nil
+	return putResult{itemResult: newItemResult(it)}, nil
 }
 
 // get
@@ -126,6 +138,7 @@ func runPut(e *env, args []string) (result, error) {
 func runGet(e *env, args []string) (result, error) {
 	fs := flags("get")
 	out := fs.String("o", "", "write to this file instead of stdout")
+	version := versionFlag(fs)
 	pos, err := parseFlags(fs, args, 1, 1)
 	if err != nil {
 		return nil, err
@@ -135,6 +148,9 @@ func runGet(e *env, args []string) (result, error) {
 		return nil, err
 	}
 	id := pos[0]
+	if n, ok := version(); ok {
+		return getVersion(s, id, n, *out, e.stdout)
+	}
 	if *out == "" {
 		return nil, itemError(s.Get(id, e.stdout), id)
 	}
@@ -191,7 +207,7 @@ func runShow(e *env, args []string) (result, error) {
 	if err != nil {
 		return nil, itemError(err, pos[0])
 	}
-	return newItemResult(it), nil
+	return newShowResult(s, it)
 }
 
 // rename
