@@ -44,7 +44,14 @@ var (
 )
 
 // Source values for the `source:` system tag.
-const SourceCLI = "cli"
+const (
+	SourceCLI    = "cli"
+	SourceImport = "import"
+)
+
+// ImportRoot is the root of the hierarchical `import/<path>` system tags
+// carried by imported files (ADR-0003).
+const ImportRoot = "import"
 
 // System tag keys.
 const (

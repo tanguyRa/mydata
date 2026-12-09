@@ -1,0 +1,50 @@
+name: a modified file becomes a new version of the same item
+description: >
+  Ticket M1-15, acceptance criterion 3. Same path, changed content: a new
+  version of the item imported from that path, not a new item. The file is
+  modified between runs by writing another item's content over it with
+  `get -o`.
+devices: [a]
+generate:
+  - {path: tree/docs/a.txt, content: "alpha\n"}
+  - {path: tree/docs/work/b.md, content: "# beta\n"}
+  - {path: tree/top.csv, content: "x,y\n1,2\n"}
+  - {path: new-a.txt, content: "alpha, edited\n"}
+steps:
+  - args: [init]
+  - args: [--json, import, tree]
+    expect:
+      json: {added: 3}
+  - args: [--json, find, tag:import/docs, ext:txt]
+    expect:
+      json_len: {.: 1}
+    capture: {a: 0.id}
+
+  - name: modify docs/a.txt (outside the import, through another item)
+    args: [--json, put, new-a.txt]
+    capture: {edit: id}
+  - args: [get, "${edit}", -o, tree/docs/a.txt]
+
+  - name: re-run reports one update
+    args: [--json, import, tree]
+    expect:
+      json: {added: 0, updated: 1, skipped: 2, errors: []}
+  - name: versions of that item shows 2
+    args: [--json, versions, "${a}"]
+    expect:
+      json: {id: "${a}"}
+      json_len: {versions: 2}
+  - args: [get, "${a}"]
+    expect:
+      stdout: "alpha, edited\n"
+  - args: [get, "${a}", --version, "1"]
+    expect:
+      stdout: "alpha\n"
+  - name: no new item (3 imported + the one put)
+    args: [--json, status]
+    expect:
+      json: {items: 4}
+  - name: a further re-run skips it again
+    args: [--json, import, tree]
+    expect:
+      json: {added: 0, updated: 0, skipped: 3}

@@ -60,6 +60,13 @@ func TestIsSystem(t *testing.T) {
 		"client:acme":   false,
 		"types:x":       false,
 		"type/x":        false,
+		// import/<path> (ADR-0003), derived by `mydata import`.
+		"import":           true,
+		"import/docs":      true,
+		"import/docs/work": true,
+		"imports/x":        false,
+		"important":        false,
+		"work/import":      false,
 	} {
 		if got := tag.IsSystem(tg); got != want {
 			t.Errorf("IsSystem(%q) = %v, want %v", tg, got, want)

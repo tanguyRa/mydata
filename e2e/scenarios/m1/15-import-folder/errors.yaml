@@ -1,0 +1,30 @@
+name: import of a missing folder, a file, or without arguments fails
+description: >
+  Ticket M1-15, "What to build". The root must be an existing directory
+  (file_error otherwise); `import` takes exactly one folder (usage, exit 2).
+devices: [a]
+generate:
+  - {path: file.txt, content: "f\n"}
+steps:
+  - args: [init]
+  - args: [--json, import, missing]
+    expect:
+      exit: 1
+      json: {error.code: file_error}
+      json_present: [error.message]
+  - args: [--json, import, file.txt]
+    expect:
+      exit: 1
+      json: {error.code: file_error}
+  - args: [--json, import]
+    expect:
+      exit: 2
+      json: {error.code: usage}
+  - args: [--json, import, a, b]
+    expect:
+      exit: 2
+      json: {error.code: usage}
+  - name: nothing was imported
+    args: [--json, status]
+    expect:
+      json: {items: 0}
