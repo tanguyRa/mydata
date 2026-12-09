@@ -412,7 +412,7 @@ func (s *Store) Tags() ([]index.TagCount, error) {
 // model's op kinds, the system tags). Bump it when that changes: a binary
 // that derives differently then rebuilds an index another one wrote at the
 // same log position (an older binary skips op kinds it does not know).
-const indexDerivation = "d1"
+const indexDerivation = "d2"
 
 // withIndex opens the index, brings it up to date with the operation log
 // and calls f with it and the item model it reflects.

@@ -6,6 +6,8 @@
 //   - item.create: a new item with its first version
 //   - item.rename: a new display name (last writer, by HLC, wins)
 //   - item.tag / item.untag: add or remove user tags (an add/remove set)
+//   - item.link / item.unlink: add or remove a typed link to another item
+//     (an add/remove set keyed by target and type; filed under the source)
 //
 // Operation bodies are JSON (createBody, renameBody, tagsBody); chunk IDs
 // are hex. System tags travel in item.create: they are derived once, on put.
@@ -161,10 +163,11 @@ type Model struct {
 	items map[string]*entry
 }
 
-// entry is an item being rebuilt: its user tags are kept as a set.
+// entry is an item being rebuilt: its user tags and links are kept as sets.
 type entry struct {
 	Item
-	tags map[string]bool
+	tags    map[string]bool
+	out, in map[Link]bool
 }
 
 // Rebuild applies ops in HLC order (whatever their order in the slice).
@@ -199,7 +202,7 @@ func (m *Model) apply(op oplog.Op) error {
 			Created:     op.HLC.Time(),
 			Versions:    []Version{b.Version},
 			SystemTags:  b.SystemTags,
-		}, tags: map[string]bool{}}
+		}, tags: map[string]bool{}, out: map[Link]bool{}, in: map[Link]bool{}}
 	case KindRename:
 		it, ok := m.items[op.Item]
 		if !ok {
@@ -226,6 +229,8 @@ func (m *Model) apply(op oplog.Op) error {
 				delete(it.tags, t)
 			}
 		}
+	case KindLink, KindUnlink:
+		return m.applyLink(op)
 	}
 	return nil
 }
@@ -249,6 +254,8 @@ func (e *entry) snapshot() Item {
 		c.Tags = append(c.Tags, t)
 	}
 	sort.Strings(c.Tags)
+	c.LinksOut = sortedLinks(e.out, true)
+	c.LinksIn = sortedLinks(e.in, false)
 	return c
 }
 

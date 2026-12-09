@@ -187,7 +187,7 @@ func runShow(e *env, args []string) (result, error) {
 	if err != nil {
 		return nil, itemError(err, pos[0])
 	}
-	return newItemResult(it), nil
+	return newShowResult(s, it)
 }
 
 // rename

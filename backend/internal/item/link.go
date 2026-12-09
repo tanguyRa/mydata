@@ -1,7 +1,12 @@
 package item
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"unicode"
 
 	"github.com/tanguy/mydata/backend/internal/oplog"
 )
@@ -41,6 +46,69 @@ func LinkOp(from, to, typ string) (oplog.Op, error) {
 // UnlinkOp returns the operation removing the link from -> to of type typ.
 func UnlinkOp(from, to, typ string) (oplog.Op, error) {
 	return newOp(KindUnlink, from, linkBody{To: to, Type: typ})
+}
+
+// NormalizeLinkType trims typ and checks it is a valid link type: not
+// empty, without whitespace or control characters. Otherwise it returns an
+// error wrapping ErrInvalidLinkType.
+func NormalizeLinkType(typ string) (string, error) {
+	t := strings.TrimSpace(typ)
+	if t == "" {
+		return "", fmt.Errorf("%w: the type must not be empty", ErrInvalidLinkType)
+	}
+	if strings.IndexFunc(t, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
+		return "", fmt.Errorf("%w %q: no whitespace or control characters", ErrInvalidLinkType, t)
+	}
+	return t, nil
+}
+
+// applyLink applies an item.link or item.unlink: links are an add/remove
+// set keyed by (from, to, type), replayed in HLC order. Ops whose source or
+// target item does not exist are ignored.
+func (m *Model) applyLink(op oplog.Op) error {
+	var b linkBody
+	if err := json.Unmarshal(op.Body, &b); err != nil {
+		return fmt.Errorf("item: decode %s of %s: %w", op.Kind, op.Item, err)
+	}
+	from, ok := m.items[op.Item]
+	if !ok {
+		return nil
+	}
+	to, ok := m.items[b.To]
+	if !ok {
+		return nil
+	}
+	l := Link{From: op.Item, To: b.To, Type: b.Type}
+	if op.Kind == KindLink {
+		from.out[l] = true
+		to.in[l] = true
+	} else {
+		delete(from.out, l)
+		delete(to.in, l)
+	}
+	return nil
+}
+
+// sortedLinks lists a link set sorted by type, then by the other item's ID
+// (To for outgoing links, From for incoming ones).
+func sortedLinks(set map[Link]bool, outgoing bool) []Link {
+	out := make([]Link, 0, len(set))
+	for l := range set {
+		out = append(out, l)
+	}
+	other := func(l Link) string {
+		if outgoing {
+			return l.To
+		}
+		return l.From
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Type != out[j].Type {
+			return out[i].Type < out[j].Type
+		}
+		return other(out[i]) < other(out[j])
+	})
+	return out
 }
 
 type linkBody struct {
