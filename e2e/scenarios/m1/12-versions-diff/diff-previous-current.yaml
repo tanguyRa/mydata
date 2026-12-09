@@ -1,0 +1,37 @@
+name: diff <id> shows previous vs current as a unified line diff
+description: >
+  Ticket M1-12, acceptance criterion 2. With no version arguments, diff
+  compares the previous version with the current one. Output is unified
+  format: ---/+++ headers, @@ hunk headers, " " context, "-" old and "+"
+  new lines (3 lines of context).
+devices: [a]
+fixtures: fixtures
+steps:
+  - args: [init]
+  - args: [--json, put, list-v1.txt]
+    capture: {id: id}
+  - args: [put, list-v2.txt, --item, "${id}"]
+  - name: diff shows the changed line
+    args: [diff, "${id}"]
+    expect:
+      stdout_regex:
+        - '(?m)^--- .*$'
+        - '(?m)^\+\+\+ .*$'
+      stdout_contains:
+        - "@@ -1,3 +1,3 @@\n milk\n eggs\n-bread\n+butter\n"
+  - name: diff 1 2 is the same as the default
+    args: [diff, "${id}", "1", "2"]
+    expect:
+      stdout_contains:
+        - "@@ -1,3 +1,3 @@\n milk\n eggs\n-bread\n+butter\n"
+  - name: diff 2 1 is the reverse
+    args: [diff, "${id}", "2", "1"]
+    expect:
+      stdout_contains:
+        - "@@ -1,3 +1,3 @@\n milk\n eggs\n-butter\n+bread\n"
+  - name: diff --json carries the versions compared and the diff text
+    args: [--json, diff, "${id}"]
+    expect:
+      json: {id: "${id}", from: 1, to: 2, binary: false}
+      json_regex:
+        diff: '(?s)@@ -1,3 \+1,3 @@\n milk\n eggs\n-bread\n\+butter\n'

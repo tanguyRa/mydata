@@ -313,3 +313,22 @@ func (s *Store) Rename(id, name string) (item.Item, error) {
 	}
 	return s.Item(id)
 }
+
+// ErrVersionNotFound is returned for a version number an item does not
+// have (versions are numbered from 1, oldest first).
+var ErrVersionNotFound = errors.New("no such version")
+
+// PutVersion stores the content of r as a new current version of item id
+// and returns the item. If the content is identical to the current
+// version, nothing is stored or logged and added is false. An unknown id
+// returns an error wrapping ErrNotFound.
+func (s *Store) PutVersion(id string, r io.Reader) (it item.Item, added bool, err error) {
+	return item.Item{}, false, errors.New("store: PutVersion not implemented")
+}
+
+// GetVersion writes version n (1-based) of item id to w. It returns an
+// error wrapping ErrNotFound for an unknown item and ErrVersionNotFound
+// for an unknown version, writing nothing.
+func (s *Store) GetVersion(id string, n int, w io.Writer) error {
+	return errors.New("store: GetVersion not implemented")
+}

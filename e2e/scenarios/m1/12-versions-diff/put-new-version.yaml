@@ -1,0 +1,61 @@
+name: put --item stores a new version; versions lists both; get returns either
+description: >
+  Ticket M1-12, acceptance criterion 1 (user stories 23, 24). `put <file>
+  --item <id>` adds a version to an existing item (same ID, new current
+  version). `versions <id> --json` lists them oldest first as
+  {number, created_at, size, current}; `get <id> --version <n>` returns any
+  version, plain `get` the current one.
+devices: [a]
+fixtures: fixtures
+steps:
+  - args: [init]
+  - name: put v1
+    args: [--json, put, list-v1.txt]
+    env: {MYDATA_FAKE_NOW: "2026-03-01T10:00:00Z"}
+    capture: {id: id}
+  - name: put v2 as a new version of the same item
+    args: [--json, put, list-v2.txt, --item, "${id}"]
+    env: {MYDATA_FAKE_NOW: "2026-03-02T11:30:00Z"}
+    expect:
+      json: {id: "${id}", versions: 2, size: 17, unchanged: false}
+
+  - name: versions lists two versions, the second current
+    args: [--json, versions, "${id}"]
+    expect:
+      json:
+        id: "${id}"
+        versions:
+          - {number: 1, created_at: "2026-03-01T10:00:00Z", size: 16, current: false}
+          - {number: 2, created_at: "2026-03-02T11:30:00Z", size: 17, current: true}
+  - name: human versions lists numbers, times and marks the current one
+    args: [versions, "${id}"]
+    expect:
+      stdout_regex:
+        - '(?m)^\s*1\s.*2026-03-01T10:00:00Z.*\b16\b'
+        - '(?m)^\s*2\s.*2026-03-02T11:30:00Z.*\b17\b.*current'
+
+  - name: get --version 1 returns v1
+    args: [get, "${id}", --version, "1"]
+    expect:
+      stdout_file: list-v1.txt
+  - name: get --version 2 returns v2
+    args: [get, "${id}", --version, "2"]
+    expect:
+      stdout_file: list-v2.txt
+  - name: get returns the current version
+    args: [get, "${id}"]
+    expect:
+      stdout_file: list-v2.txt
+  - name: get --version with -o writes that version to a file
+    args: [get, "${id}", --version, "1", -o, v1.out]
+    expect:
+      files:
+        - {path: v1.out, same_as: list-v1.txt}
+
+  - name: show reports two versions and the current size; still one item
+    args: [--json, show, "${id}"]
+    expect:
+      json: {id: "${id}", versions: 2, size: 17, name: list-v1.txt}
+  - args: [--json, status]
+    expect:
+      json: {items: 1, logical_bytes: 17}

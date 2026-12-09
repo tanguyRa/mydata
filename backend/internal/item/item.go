@@ -5,6 +5,7 @@
 // Operation kinds defined here (the log's Op.Kind):
 //   - item.create: a new item with its first version
 //   - item.rename: a new display name (last writer, by HLC, wins)
+//   - item.version: a new current version of an existing item
 //
 // Operation bodies are JSON (createBody, renameBody); chunk IDs are hex.
 // Unknown kinds are skipped, so an older binary can rebuild a log written
@@ -26,12 +27,17 @@ import (
 const (
 	KindCreate = "item.create"
 	KindRename = "item.rename"
+	// KindVersion appends a version (body: a Version) to an existing item.
+	KindVersion = "item.version"
 )
 
 // Version is one immutable state of an item's content.
 type Version struct {
 	Chunks []chunk.ID `json:"chunks"`
 	Size   int64      `json:"size"`
+	// Created is the wall time of the operation that added the version; it
+	// is not part of operation bodies (Rebuild sets it from the op's HLC).
+	Created time.Time `json:"-"`
 }
 
 // Item is the unit of user data.
@@ -121,6 +127,12 @@ func CreateOp(id string, c Create) (oplog.Op, error) {
 // RenameOp returns the operation renaming item id.
 func RenameOp(id, name string) (oplog.Op, error) {
 	return newOp(KindRename, id, renameBody{Name: name})
+}
+
+// VersionOp returns the operation adding v as the new current version of
+// item id.
+func VersionOp(id string, v Version) (oplog.Op, error) {
+	return newOp(KindVersion, id, v)
 }
 
 // Model is the set of items derived from an operation log.

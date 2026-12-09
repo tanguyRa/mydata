@@ -1,0 +1,45 @@
+name: putting the current content again creates no version
+description: >
+  Ticket M1-12, acceptance criterion 4. `put --item` with bytes identical to
+  the current version is a no-op, reported as `unchanged: true` (human mode:
+  the ID on stdout and a note containing "unchanged" on stderr). Putting
+  back an older version's content is a real change and adds a version.
+devices: [a]
+fixtures: fixtures
+env: {MYDATA_FAKE_NOW: "2026-03-01T10:00:00Z"}
+steps:
+  - args: [init]
+  - args: [--json, put, list-v1.txt]
+    capture: {id: id}
+  - args: [--json, status]
+    capture: {stored: stored_bytes, chunks: chunks}
+
+  - name: same bytes again is reported unchanged
+    args: [--json, put, list-v1.txt, --item, "${id}"]
+    expect:
+      json: {id: "${id}", versions: 1, unchanged: true}
+  - name: human mode reports it too
+    args: [put, list-v1.txt, --item, "${id}"]
+    expect:
+      stdout: "${id}\n"
+      stderr_contains: [unchanged]
+  - name: still one version, nothing more stored
+    args: [--json, versions, "${id}"]
+    expect:
+      json:
+        versions:
+          - {number: 1, created_at: "2026-03-01T10:00:00Z", size: 16, current: true}
+  - args: [--json, status]
+    expect:
+      json_num:
+        stored_bytes: "== ${stored}"
+        chunks: "== ${chunks}"
+
+  - name: v2 then v1's bytes again makes three versions
+    args: [put, list-v2.txt, --item, "${id}"]
+  - args: [--json, put, list-v1.txt, --item, "${id}"]
+    expect:
+      json: {versions: 3, unchanged: false}
+  - args: [get, "${id}"]
+    expect:
+      stdout_file: list-v1.txt
