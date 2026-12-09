@@ -9,7 +9,8 @@
 //     the container version, the compression and an encryption envelope
 //     slot (EnvelopeNone until M4). See Seal for the byte layout.
 //   - On disk, chunk <id> lives in <dir>/<first 2 hex chars>/<64 hex chars>.
-//   - M1-02 stores one chunk per item; M1-03 brings FastCDC.
+//   - Content is split into chunks by FastCDC (see Chunker); the chunk
+//     size bounds, gear table and masks are part of the format.
 package chunk
 
 import (
@@ -216,18 +217,34 @@ func (s *Store) path(id ID) string {
 // Put stores the stream's content and returns its ordered chunk list.
 // Storing content that is already present stores nothing new.
 //
-// Until M1-03 brings content-defined chunking, the whole content is one
-// chunk (an empty stream is one empty chunk, so every version has chunks).
+// The stream is split by the Chunker and each chunk is stored as soon as
+// it is cut, so Put holds at most MaxSize bytes of the stream. An empty
+// stream is one empty chunk, so every version has chunks.
 func (s *Store) Put(r io.Reader) ([]ID, error) {
-	plain, err := io.ReadAll(r)
-	if err != nil {
-		return nil, err
+	c := NewChunker(r)
+	var ids []ID
+	for {
+		plain, err := c.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		id, err := s.putChunk(plain)
+		if err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
 	}
-	id, err := s.putChunk(plain)
-	if err != nil {
-		return nil, err
+	if len(ids) == 0 {
+		id, err := s.putChunk(nil)
+		if err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
 	}
-	return []ID{id}, nil
+	return ids, nil
 }
 
 func (s *Store) putChunk(plain []byte) (ID, error) {

@@ -1,0 +1,23 @@
+name: a highly compressible 10 MiB file is stored in well under 10 MiB
+description: >
+  Ticket M1-03, acceptance criteria 3 and 4 (user story 30). Chunks are
+  compressed in the chunk container, so a 10 MiB text file of numbered lines
+  (no long exact repeats, so this measures compression rather than dedup)
+  takes under a quarter of its size on disk. It round-trips byte-identical.
+devices: [a]
+generate:
+  - {path: log.txt, size: 10MiB, pattern: text}
+steps:
+  - args: [init]
+  - args: [--json, put, log.txt]
+    capture: {id: id}
+  - args: [--json, status]
+    expect:
+      json: {items: 1, logical_bytes: 10485760}
+      json_num:
+        stored_bytes: "< 2560KiB"   # a quarter of 10 MiB
+        chunks: ">= 1"
+  - args: [get, "${id}", -o, log.out]
+    expect:
+      files:
+        - {path: log.out, same_as: log.txt}

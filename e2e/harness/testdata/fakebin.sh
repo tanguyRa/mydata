@@ -10,6 +10,7 @@ case "$1" in
   copy) cat "$2" > "$3" ;;
   json) printf '{"id":"item-42","n":3,"nested":{"list":[1,"two",true]},"none":null}\n' ;;
   jsonarr) printf '[{"id":"a","name":"A","tags":["x","y"]},{"id":"b","name":"B","tags":[]}]\n' ;;
+  size) printf '{"size":%d}\n' "$(wc -c < "$2")" ;;
   twodocs) printf '{}\n{}\n' ;;
   init)
     if [ -e "$MYDATA_HOME/store" ]; then

@@ -86,6 +86,9 @@ func (r *runner) setup() error {
 			return fmt.Errorf("copy fixtures: %w", err)
 		}
 	}
+	if err := r.generate(); err != nil {
+		return fmt.Errorf("generate files: %w", err)
+	}
 	return nil
 }
 
@@ -232,7 +235,7 @@ func (r *runner) check(st Step, o outcome) []string {
 		r.checkStdoutFile(*exp.StdoutFile, o.stdout, fail)
 	}
 
-	if len(exp.JSON) > 0 || len(exp.JSONPresent) > 0 || len(exp.JSONRegex) > 0 ||
+	if len(exp.JSON) > 0 || len(exp.JSONPresent) > 0 || len(exp.JSONRegex) > 0 || len(exp.JSONNum) > 0 ||
 		len(exp.JSONLen) > 0 || len(exp.JSONContains) > 0 || len(exp.JSONExcludes) > 0 {
 		doc, err := parseJSON(o.stdout)
 		if err != nil {
@@ -269,6 +272,9 @@ func (r *runner) check(st Step, o outcome) []string {
 			}
 			for _, path := range sortedKeys(exp.JSONExcludes) {
 				r.checkJSONElements(doc, path, exp.JSONExcludes[path], false, fail)
+			}
+			for _, path := range sortedKeys(exp.JSONNum) {
+				r.checkJSONNum(doc, path, exp.JSONNum[path], fail)
 			}
 		}
 	}

@@ -74,6 +74,13 @@ type Status struct {
 	Role      string `json:"role"`
 	Items     int    `json:"items"`
 	BytesUsed int64  `json:"bytes_used"`
+	// LogicalBytes is the sum of the items' current version sizes.
+	LogicalBytes int64 `json:"logical_bytes"`
+	// StoredBytes is what the chunks take on disk, after dedup and
+	// compression.
+	StoredBytes int64 `json:"stored_bytes"`
+	// Chunks is the number of distinct chunks stored.
+	Chunks int `json:"chunks"`
 }
 
 // Option configures an opened store.
@@ -167,8 +174,9 @@ func (s *Store) model() (*item.Model, error) {
 // Path is the absolute path of the data directory.
 func (s *Store) Path() string { return s.dir }
 
-// Status reports the store's path, item count and the bytes its data
-// directory takes on disk.
+// Status reports the store's path, item count, the bytes its data
+// directory takes on disk, and the logical (current versions) and stored
+// (chunk containers, after dedup and compression) sizes.
 func (s *Store) Status() (Status, error) {
 	var used int64
 	err := filepath.WalkDir(s.dir, func(_ string, d fs.DirEntry, err error) error {
@@ -191,7 +199,14 @@ func (s *Store) Status() (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	return Status{Path: s.dir, Role: s.manifest.Role, Items: m.Len(), BytesUsed: used}, nil
+	cs, err := s.chunks.Stats()
+	if err != nil {
+		return Status{}, err
+	}
+	return Status{
+		Path: s.dir, Role: s.manifest.Role, Items: m.Len(), BytesUsed: used,
+		LogicalBytes: m.LogicalBytes(), StoredBytes: cs.StoredBytes, Chunks: cs.Chunks,
+	}, nil
 }
 
 // PutInput describes content being put as a new item.

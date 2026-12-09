@@ -27,8 +27,11 @@ type Scenario struct {
 	Fixtures string `yaml:"fixtures"`
 	// Env is extra environment for every step (MYDATA_FAKE_NOW, EDITOR, ...);
 	// a step's own env overrides it.
-	Env   map[string]string `yaml:"env"`
-	Steps []Step            `yaml:"steps"`
+	Env map[string]string `yaml:"env"`
+	// Generate lists files written into the working directory (after the
+	// fixtures are copied) with deterministic content.
+	Generate []Generate `yaml:"generate"`
+	Steps    []Step     `yaml:"steps"`
 
 	// File is the path the scenario was loaded from (set by Load).
 	File string `yaml:"-"`
@@ -76,7 +79,10 @@ type Expect struct {
 	// JSONExcludes maps a JSON path to values (matched as for JSONContains)
 	// that no element of its array may match. A missing path fails.
 	JSONExcludes map[string][]any `yaml:"json_excludes"`
-	Files        []FileExpect     `yaml:"files"`
+	// JSONNum maps a JSON path to an integer comparison such as
+	// "<= ${before} + 3MiB"; see README.md.
+	JSONNum map[string]string `yaml:"json_num"`
+	Files   []FileExpect      `yaml:"files"`
 }
 
 // FileExpect checks a file after a step. Path is relative to the scenario's
@@ -201,6 +207,13 @@ func (sc *Scenario) validate() error {
 	if len(sc.Steps) == 0 {
 		return fmt.Errorf("scenario has no steps")
 	}
+	generated := map[string]bool{}
+	for _, g := range sc.Generate {
+		if err := g.validate(generated); err != nil {
+			return err
+		}
+		generated[g.Path] = true
+	}
 	for i, st := range sc.Steps {
 		if st.Device == "" && len(sc.Devices) == 1 {
 			sc.Steps[i].Device = sc.Devices[0]
@@ -210,6 +223,11 @@ func (sc *Scenario) validate() error {
 		for name := range st.Capture {
 			if name == "workdir" || strings.HasPrefix(name, "home.") || !varName.MatchString(name) {
 				return fmt.Errorf("step %d (%s): invalid capture name %q", i+1, st.Name, name)
+			}
+		}
+		for path, spec := range st.Expect.JSONNum {
+			if _, err := parseNumComparison(spec); err != nil {
+				return fmt.Errorf("step %d (%s): json_num %s: %w", i+1, st.Name, path, err)
 			}
 		}
 		if st.Timeout != "" {

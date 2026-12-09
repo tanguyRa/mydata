@@ -43,6 +43,8 @@ devices: [a, b]           # required; each gets its own data dir
 fixtures: fixtures/mail   # optional; dir relative to this file, copied into the working dir
 env:                      # optional; environment for every step (a step's env overrides it)
   MYDATA_FAKE_NOW: "2026-01-01T00:00:00Z"
+generate:                 # optional; deterministic files written into the working dir (see below)
+  - {path: big.bin, size: 20MiB, seed: 1}
 steps:
   - name: second init fails   # optional label for reports
     device: a                 # required when there are several devices
@@ -72,6 +74,8 @@ steps:
         0.tags: [work]
       json_excludes:                      # no element of the array matches any of these
         .: [{id: "${c}"}]
+      json_num:                           # integer comparison: "<op> <expr>"
+        stored_bytes: "<= ${before} + 3MiB"
       files:                  # relative to the working dir, or absolute via ${home.a}
         - path: out/report.md
           exists: true        # default true
@@ -94,6 +98,36 @@ least its keys with equal values (each value compared exactly, so a nested
 array must match in full and in order); any other wanted value must equal an
 element. Unordered equality of a set is `json_len` plus `json_contains`.
 The root document is the path `.`.
+
+### Generated files
+
+Large inputs are generated rather than committed. Each `generate` entry is
+written, in order, after the fixtures are copied:
+
+```yaml
+generate:
+  - path: a.bin          # relative to the working dir
+    size: 5MiB           # bytes; integer with optional KiB, MiB or GiB suffix
+    pattern: random      # random (default) or text
+    seed: 1              # for random
+  - path: b.bin
+    copy_of: a.bin       # an earlier generated file (no size/pattern then)
+    patch: {offset: 2MiB, size: 1KiB, seed: 2}   # overwrite a range with random bytes
+```
+
+- `random`: SplitMix64 started at `seed`; each 64-bit output is written as
+  8 little-endian bytes, the last one truncated to the size.
+- `text`: the lines `00000000 the quick brown fox jumps over the lazy dog\n`,
+  `00000001 ...` (line number as 8 decimal digits), truncated to the size;
+  highly compressible but without long exact repeats.
+
+### Numeric comparisons
+
+`json_num` maps a JSON path to `<op> <expr>`, `<op>` one of `== != < <= > >=`.
+`<expr>` is integers (optionally with a KiB/MiB/GiB suffix) and `${vars}`
+combined with `+`, `-` and `*` (usual precedence, no parentheses), for
+example `"== 2 * ${logical}"` or `"<= ${stored} + 3MiB"`. The JSON value must
+be an integer.
 
 ### Variables
 

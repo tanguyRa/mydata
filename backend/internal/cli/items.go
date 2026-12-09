@@ -27,6 +27,8 @@ type itemResult struct {
 	// Tags are the user tags; SystemTags those derived on put.
 	Tags       []string `json:"tags"`
 	SystemTags []string `json:"system_tags"`
+	// Chunks is the current version's chunk count.
+	Chunks int `json:"chunks"`
 }
 
 func newItemResult(it item.Item) itemResult {
@@ -40,6 +42,7 @@ func newItemResult(it item.Item) itemResult {
 		Versions:    len(it.Versions),
 		Tags:        nonNil(it.Tags),
 		SystemTags:  nonNil(it.SystemTags),
+		Chunks:      len(it.Current().Chunks),
 	}
 }
 
@@ -61,6 +64,7 @@ func (r itemResult) human(w io.Writer) {
 	fmt.Fprintf(w, "Versions:     %d\n", r.Versions)
 	fmt.Fprintf(w, "Tags:         %s\n", strings.Join(r.Tags, " "))
 	fmt.Fprintf(w, "System tags:  %s\n", strings.Join(r.SystemTags, " "))
+	fmt.Fprintf(w, "Chunks:       %d\n", r.Chunks)
 }
 
 // putResult prints only the new ID in human mode, so scripts can capture it.

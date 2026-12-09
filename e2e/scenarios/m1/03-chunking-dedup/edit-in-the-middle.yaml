@@ -1,0 +1,45 @@
+name: a 20 MiB file and a copy with 1 KiB changed in the middle share all but a few chunks
+description: >
+  Ticket M1-03, acceptance criteria 2 and 4 (user stories 4, 5). Content-defined
+  chunk boundaries resynchronise after an edit, so storing the edited copy as
+  another item adds at most ~3 chunks' worth (3 MiB at the ~1 MiB target,
+  plus container headers), not 20 MiB. Both items round-trip byte-identical.
+devices: [a]
+generate:
+  - {path: big.bin, size: 20MiB, seed: 2}
+  - path: big-edited.bin
+    copy_of: big.bin
+    patch: {offset: 10MiB, size: 1KiB, seed: 3}
+steps:
+  - args: [init]
+  - args: [--json, put, big.bin]
+    capture: {original: id}
+  - args: [--json, status]
+    expect:
+      json: {logical_bytes: 20971520}
+      json_num:
+        stored_bytes: ">= 20MiB"   # random bytes do not compress
+        chunks: ">= 5"
+    capture: {chunks1: chunks, stored1: stored_bytes}
+
+  - name: put the edited copy as another item
+    args: [--json, put, big-edited.bin]
+    capture: {edited: id}
+  - name: stored bytes grow by at most ~3 chunks' worth
+    args: [--json, status]
+    expect:
+      json: {items: 2}
+      json_num:
+        logical_bytes: "== 40MiB"
+        stored_bytes: "<= ${stored1} + 3MiB + 4KiB"
+        chunks: "<= ${chunks1} + 3"
+
+  - name: both items round-trip byte-identical
+    args: [get, "${original}", -o, original.out]
+    expect:
+      files:
+        - {path: original.out, same_as: big.bin}
+  - args: [get, "${edited}", -o, edited.out]
+    expect:
+      files:
+        - {path: edited.out, same_as: big-edited.bin}
