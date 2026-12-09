@@ -81,6 +81,21 @@ func TestUnified(t *testing.T) {
 			a:    "a\nb\n", b: "a\nb",
 			want: "--- old\n+++ new\n@@ -1,2 +1,2 @@\n a\n-b\n+b\n\\ No newline at end of file\n",
 		},
+		{
+			name: "CRLF lines are kept whole; an unterminated context line is marked",
+			a:    "a\r\nb\r\nc", b: "a\r\nB\r\nc",
+			want: "--- old\n+++ new\n@@ -1,3 +1,3 @@\n a\r\n-b\r\n+B\r\n c\n\\ No newline at end of file\n",
+		},
+		{
+			name: "CRLF to LF changes every line",
+			a:    "a\r\nb\r\n", b: "a\nb\n",
+			want: "--- old\n+++ new\n@@ -1,2 +1,2 @@\n-a\r\n-b\r\n+a\n+b\n",
+		},
+		{
+			name: "both empty",
+			a:    "", b: "",
+			want: "",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := diff.Unified("old", "new", []byte(tc.a), []byte(tc.b))

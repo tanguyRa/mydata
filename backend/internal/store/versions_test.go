@@ -3,6 +3,7 @@ package store_test
 import (
 	"bytes"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -144,5 +145,26 @@ func TestGetVersionErrors(t *testing.T) {
 	}
 	if err := s.GetVersion("01ARZ3NDEKTSV4RRFFQ69G5FAV", 1, &bytes.Buffer{}); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("GetVersion of an unknown item: err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestANewVersionKeepsTheItemsTags(t *testing.T) {
+	_, s := newStore(t)
+	it := put(t, s, "notes.md", "v1\n")
+	if _, err := s.Tag(it.ID, []string{"work"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := findIDs(t, s, "tag:work", "ext:md"); !slices.Equal(got, []string{it.ID}) {
+		t.Fatalf("Find before the new version = %v", got)
+	}
+	got, added, err := s.PutVersion(it.ID, strings.NewReader("v2\n"))
+	if err != nil || !added {
+		t.Fatalf("PutVersion: added %v, %v", added, err)
+	}
+	if !slices.Equal(got.Tags, []string{"work"}) || !slices.Equal(got.SystemTags, it.SystemTags) {
+		t.Errorf("after PutVersion tags = %v, system tags = %v; want [work] and %v", got.Tags, got.SystemTags, it.SystemTags)
+	}
+	if got := findIDs(t, s, "tag:work", "ext:md"); !slices.Equal(got, []string{it.ID}) {
+		t.Errorf("Find after the new version = %v, want [%s]", got, it.ID)
 	}
 }
