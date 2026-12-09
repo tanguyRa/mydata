@@ -58,6 +58,9 @@ _Avoid_: folder, label (except "Gmail label"), category
 **System tag**:
 A tag mydata derives automatically (`type:`, `ext:`, `source:`, `from:`, `gmail:<label>`, `import/<path>`).
 
+**Derived tag**:
+A tag an item's current content declares (a Markdown note's front matter `tags:` and `#hashtags`); recomputed with each version, never added or removed by the user (edit the content instead).
+
 **Saved filter**:
 A named tag/search query, presented like a virtual folder.
 _Avoid_: view, smart folder

@@ -1,6 +1,7 @@
 package extract
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -17,6 +18,9 @@ import (
 //   - YAML front matter: a block opening the file between two `---` lines
 //     (the closing one may be `...`). An unclosed block is body text.
 //     Front matter is never body text, so its keys are not searchable.
+//     It is parsed into a yaml.Node tree, which leaves aliases unexpanded
+//     (no alias bombs); front matter over MaxFrontMatter is not parsed (it
+//     declares nothing), nor is YAML that fails to parse.
 //   - `tags:` is a list (`[a, b/c]`, or a block list) or a string, split
 //     at commas and whitespace; each entry is a derived tag (a leading `#`
 //     dropped).
@@ -34,7 +38,10 @@ import (
 //     or an opening bracket or quote, followed by letters, digits, `_`,
 //     `-` and `/`, with at least one letter. Not tags: heading markers
 //     (`# Heading`), fenced code blocks (``` and ~~~), inline code spans
-//     and a `#` glued to a word (URL fragments, `issue#42`).
+//     and a `#` glued to a word (URL fragments, `issue#42`). A heading's
+//     text is text like any other (decision, as in Obsidian): `# Notes
+//     #work` gives `work`. Indented code blocks are not told apart from
+//     indented list items, so their hashtags count.
 //
 // Every derived tag is normalised (package tag); invalid or system tags
 // are dropped.
@@ -80,11 +87,17 @@ func splitFrontMatter(text string) (front, body string, ok bool) {
 	return "", text, false
 }
 
+// MaxFrontMatter is the size of the largest front matter parsed.
+const MaxFrontMatter = 64 << 10
+
 // frontMatter reads the front matter's date and adds its tags to tags; it
 // returns the date (zero if none) and the other keys' scalar values.
 func frontMatter(front string, tags map[string]bool) (date time.Time, values []string) {
+	if len(front) > MaxFrontMatter {
+		return time.Time{}, nil
+	}
 	var doc yaml.Node
-	if err := yaml.Unmarshal([]byte(front), &doc); err != nil || len(doc.Content) == 0 {
+	if err := unmarshalYAML(front, &doc); err != nil || len(doc.Content) == 0 {
 		return time.Time{}, nil
 	}
 	m := doc.Content[0]
@@ -116,6 +129,17 @@ func frontMatter(front string, tags map[string]bool) (date time.Time, values []s
 		}
 	}
 	return date, values
+}
+
+// unmarshalYAML parses s into doc, turning a panic of the YAML parser on
+// hostile input into an error: content is never trusted.
+func unmarshalYAML(s string, doc *yaml.Node) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("yaml: %v", r)
+		}
+	}()
+	return yaml.Unmarshal([]byte(s), doc)
 }
 
 // tagEntries lists the entries of a `tags:` value.

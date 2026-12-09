@@ -71,6 +71,13 @@ func TestHeadingsCodeAndURLFragmentsAreNotTags(t *testing.T) {
 	checkTags(t, "```\n#notatag\n```\nafter the fence #real\n", "real")
 }
 
+func TestHashtagsInAHeadingsTextAreTags(t *testing.T) {
+	// Decision: the heading marker is no tag, but a heading's text is text
+	// like any other (as in Obsidian).
+	checkTags(t, "# Meeting notes #work\n", "work")
+	checkTags(t, "#nospace is a hashtag, not a heading\n", "nospace")
+}
+
 func TestFrontMatterIsNotBodyText(t *testing.T) {
 	c := extractMD(t, "---\nauthor: alice\ntags: [x]\n---\nThe body.\n")
 	if strings.Contains(c.Text, "author") || strings.Contains(c.Text, "tags") || strings.Contains(c.Text, "---") {
@@ -146,5 +153,39 @@ func TestTextIsExtractText(t *testing.T) {
 	}
 	if !extract.Has(markdown, int64(len(md))) {
 		t.Errorf("Has(markdown) = false, want true")
+	}
+}
+
+func TestFrontMatterAliasesAreNotExpanded(t *testing.T) {
+	// A "billion laughs" document: expanding its aliases would build 10^10
+	// strings.
+	var b strings.Builder
+	b.WriteString("---\na: &a [x, x, x, x, x, x, x, x, x, x]\n")
+	prev := "a"
+	for _, n := range []string{"b", "c", "d", "e", "f", "g", "h", "i", "j"} {
+		b.WriteString(n + ": &" + n + " [" + strings.TrimSuffix(strings.Repeat("*"+prev+", ", 10), ", ") + "]\n")
+		prev = n
+	}
+	b.WriteString("tags: *j\n---\nbody #idea\n")
+	done := make(chan extract.Content)
+	go func() { done <- extractMD(t, b.String()) }()
+	select {
+	case c := <-done:
+		if !slices.Equal(c.Tags, []string{"idea"}) {
+			t.Errorf("Tags = %q, want [idea]", c.Tags)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Extract of an alias bomb did not return")
+	}
+}
+
+func TestOversizedFrontMatterDeclaresNothing(t *testing.T) {
+	md := "---\ntags: [big]\nfiller: " + strings.Repeat("x", extract.MaxFrontMatter) + "\n---\nbody #idea\n"
+	c := extractMD(t, md)
+	if !slices.Equal(c.Tags, []string{"idea"}) {
+		t.Errorf("Tags = %q, want [idea] (front matter too large to parse)", c.Tags)
+	}
+	if strings.Contains(c.Text, "filler") || strings.Contains(c.Text, "xxx") {
+		t.Errorf("Text holds the front matter, want the body only")
 	}
 }
