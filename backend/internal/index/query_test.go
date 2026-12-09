@@ -96,6 +96,34 @@ func TestQueryDates(t *testing.T) {
 	}
 }
 
+// Event dates beyond what Unix nanoseconds hold (a user can set-date
+// 1500-01-01) are filtered like any other.
+func TestQueryDatesOutsideTheNanosecondRange(t *testing.T) {
+	ix := open(t,
+		dated("old", utc(1500, 1, 1, 0, 0, 0), nil, nil),
+		dated("now", utc(2024, 1, 1, 0, 0, 0), nil, nil),
+		dated("far", utc(3000, 1, 1, 0, 0, 0), nil, nil),
+		dated("lastns", time.Date(2023, 12, 31, 23, 59, 59, 999999999, time.UTC), nil, nil),
+	)
+	cases := []struct {
+		filter string
+		want   []string
+	}{
+		{"date:<1700", []string{"old"}},
+		{"date:>2300", []string{"far"}},
+		{"date:2024", []string{"now"}},
+		{"date:2023", []string{"lastns"}},
+		{"date:1600..2500", []string{"lastns", "now"}},
+		{"date:1500", []string{"old"}},
+		{"-date:1500 -date:3000", []string{"lastns", "now"}},
+	}
+	for _, c := range cases {
+		if got := runQuery(t, ix, c.filter); !sameIDs(got, c.want) {
+			t.Errorf("Query(%q) = %q, want %q", c.filter, got, c.want)
+		}
+	}
+}
+
 func TestQueryThePRDExample(t *testing.T) {
 	ix := open(t,
 		dated("match", utc(2024, 5, 10, 12, 0, 0), []string{"x"}, pdf),

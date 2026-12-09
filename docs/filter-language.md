@@ -70,7 +70,7 @@ meaning here, so no tag can use them as its key (`mydata tag` rejects
 `date:` filters on the item's **event date** (the date the item is about:
 user override, then source-specific dates, then import mtime, then ingestion
 time). Periods are UTC calendar years, months or days: `YYYY`, `YYYY-MM`,
-`YYYY-MM-DD`.
+`YYYY-MM-DD`, years 0001 to 9999.
 
 | Form | Matches event dates |
 | --- | --- |

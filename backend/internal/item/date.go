@@ -19,7 +19,7 @@ const (
 // by HLC, wins).
 const KindSetDate = "item.set_date"
 
-// SetDate// setDateBody is the body of item.set_date; a nil Date clears the
+// setDateBody is the body of item.set_date; a nil Date clears the
 // override.
 type setDateBody struct {
 	Date *time.Time `json:"date"`

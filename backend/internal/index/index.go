@@ -32,7 +32,8 @@
 //	links(src, dst, type)        one row per link, by item ID
 //
 // items keeps an integer rowid so a full-text table can later use it as an
-// external-content key; dates are Unix nanoseconds so filters can compare
+// external-content key; dates are Unix seconds (rounded down; nanoseconds
+// would only hold years 1678 to 2262) so filters can compare
 // ranges; item_tags is keyed by (tag, item) so a hierarchical term is one
 // range scan (`tag = p OR p/ <= tag < p0`, `0` being the byte after `/`).
 package index
@@ -55,7 +56,7 @@ import (
 // schemaVersion is bumped whenever the schema changes; the index is then
 // rebuilt rather than migrated.
 // 2: the links table.
-// 3: the items_event_date index (date: terms).
+// 3: the items_event_date index (date: terms); dates in Unix seconds.
 const schemaVersion = "3"
 
 const fileName = "index.db"
@@ -228,7 +229,7 @@ func (ix *Index) ReplaceAt(items []item.Item, position string) error {
 	}
 	defer insLink.Close()
 	for _, it := range items {
-		res, err := insItem.Exec(it.ID, it.Name, it.ContentType, it.Current().Size, it.EventDate.UnixNano(), it.Created.UnixNano())
+		res, err := insItem.Exec(it.ID, it.Name, it.ContentType, it.Current().Size, unixSeconds(it.EventDate), unixSeconds(it.Created))
 		if err != nil {
 			return fmt.Errorf("index: replace %s: %w", it.ID, err)
 		}

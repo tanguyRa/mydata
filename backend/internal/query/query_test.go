@@ -134,6 +134,8 @@ func TestParseErrorsCarryTheirPosition(t *testing.T) {
 		{"date:2024..", 5},           // open range
 		{"date:2024-06..2024-01", 5}, // reversed range
 		{"tag:a date:x", 11},
+		{"date:0000", 5},  // year 0 (its end is the zero time, unbounded)
+		{"date:<0001", 5}, // nothing is before year 1
 	}
 	for _, c := range cases {
 		e, err := query.Parse(c.in)

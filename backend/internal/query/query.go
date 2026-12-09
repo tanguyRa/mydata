@@ -306,6 +306,9 @@ func parsePeriod(s string) (period, error) {
 		if err != nil {
 			return period{}, fmt.Errorf("invalid date %q (want %s)", s, l.want)
 		}
+		if t.Year() < 1 { // year 1 starts at the zero time.Time, which means unbounded
+			return period{}, fmt.Errorf("invalid date %q (years start at 0001)", s)
+		}
 		return period{t, t.AddDate(l.y, l.m, l.d)}, nil
 	}
 	return period{}, fmt.Errorf("invalid date %q (want YYYY, YYYY-MM or YYYY-MM-DD)", s)
@@ -331,6 +334,9 @@ func parseDate(v string) (Date, error) {
 		case ">=":
 			return Date{From: p.start}, nil
 		case "<":
+			if p.start.IsZero() {
+				return Date{}, fmt.Errorf("no date is before %s", rest)
+			}
 			return Date{To: p.start}, nil
 		default:
 			return Date{To: p.end}, nil

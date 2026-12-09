@@ -2,7 +2,6 @@ package index
 
 import (
 	"fmt"
-	"math"
 	"strings"
 	"time"
 
@@ -116,11 +115,11 @@ func dateCondition(d query.Date) (string, []any, error) {
 	var args []any
 	if !d.From.IsZero() {
 		conds = append(conds, `items.event_date >= ?`)
-		args = append(args, nanos(d.From))
+		args = append(args, unixSeconds(d.From))
 	}
 	if !d.To.IsZero() {
 		conds = append(conds, `items.event_date < ?`)
-		args = append(args, nanos(d.To))
+		args = append(args, unixSeconds(d.To))
 	}
 	if len(conds) == 0 {
 		return "1", nil, nil
@@ -128,14 +127,7 @@ func dateCondition(d query.Date) (string, []any, error) {
 	return "(" + strings.Join(conds, " AND ") + ")", args, nil
 }
 
-// nanos is t in Unix nanoseconds (the event_date column), clamped to the
-// range an int64 holds (years 1678 to 2262).
-func nanos(t time.Time) int64 {
-	switch {
-	case t.Before(time.Unix(0, math.MinInt64)):
-		return math.MinInt64
-	case t.After(time.Unix(0, math.MaxInt64)):
-		return math.MaxInt64
-	}
-	return t.UnixNano()
-}
+// unixSeconds is t in whole Unix seconds, rounded down (the date
+// columns). Bounds are whole seconds, so rounding down keeps
+// [From, To) exact, and seconds cover any year a time.Time holds.
+func unixSeconds(t time.Time) int64 { return t.Unix() }
