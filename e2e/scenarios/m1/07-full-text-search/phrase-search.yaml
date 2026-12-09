@@ -1,0 +1,36 @@
+name: a quoted phrase matches the words together, unlike the words apart
+description: >
+  Ticket M1-07, acceptance criterion 2. `find "quarterly report"` (the shell
+  passes one argument holding a space) only matches the words adjacent and in
+  order; `find quarterly report` (two arguments) matches them anywhere. Double
+  quotes inside the argument mean the same phrase.
+devices: [a]
+fixtures: fixtures
+steps:
+  - args: [init]
+  - args: [--json, put, quarterly.txt]
+    capture: {together: id}
+  - args: [--json, put, apart.txt]
+    capture: {apart: id}
+
+  - name: the words apart match both items
+    args: [--json, find, quarterly, report]
+    expect:
+      json_len: {.: 2}
+      json_contains: {.: [{id: "${together}"}, {id: "${apart}"}]}
+  - name: the phrase matches only the item with the words together
+    args: [--json, find, quarterly report]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${together}"}]}
+      json_regex:
+        0.snippet: '(?i)quarterly.{0,16}report'
+  - name: a phrase written with double quotes is the same phrase
+    args: [--json, find, '"quarterly report"']
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${together}"}]}
+  - name: the words of a phrase must be in order
+    args: [--json, find, '"report quarterly"']
+    expect:
+      json_len: {.: 0}

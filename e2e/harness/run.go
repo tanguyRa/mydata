@@ -43,6 +43,9 @@ func Run(ctx context.Context, sc *Scenario, cfg Config) error {
 			if label == "" {
 				label = strings.Join(st.Args, " ")
 			}
+			if label == "" && len(st.Remove) > 0 {
+				label = "remove " + strings.Join(st.Remove, " ")
+			}
 			return fmt.Errorf("step %d (%s) on device %q:\n%w", i+1, label, st.Device, err)
 		}
 	}
@@ -153,6 +156,9 @@ type outcome struct {
 }
 
 func (r *runner) step(ctx context.Context, st Step) error {
+	if len(st.Remove) > 0 {
+		return r.remove(st.Remove)
+	}
 	args, err := r.expandAll(st.Args)
 	if err != nil {
 		return err
@@ -208,6 +214,24 @@ func (r *runner) step(ctx context.Context, st Step) error {
 			return fmt.Errorf("capture %s: no value at JSON path %q\n%s", name, path, o.dump())
 		}
 		r.vars[name] = scalarString(v)
+	}
+	return nil
+}
+
+// remove runs a file step: it deletes each path, failing on one that does
+// not exist.
+func (r *runner) remove(paths []string) error {
+	for _, rel := range paths {
+		p, err := r.resolvePath(rel)
+		if err != nil {
+			return err
+		}
+		if _, err := os.Lstat(p); err != nil {
+			return fmt.Errorf("remove %s: %w", rel, err)
+		}
+		if err := os.RemoveAll(p); err != nil {
+			return fmt.Errorf("remove %s: %w", rel, err)
+		}
 	}
 	return nil
 }

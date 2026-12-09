@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"sort"
 	"strconv"
@@ -49,6 +50,12 @@ type Step struct {
 	// Capture maps a variable name to a JSON path in stdout. Captured values
 	// are available to later steps as ${name}.
 	Capture map[string]string `yaml:"capture"`
+	// Remove makes this a file step: instead of running a command, the
+	// harness deletes these files or directories (recursively). Paths follow
+	// the files rules (relative to the working dir, or absolute via
+	// ${home.<d>}); a path that does not exist fails the step. A file step
+	// takes no args, stdin, env, expect or capture.
+	Remove []string `yaml:"remove"`
 }
 
 // Expect lists the assertions for a step. Unset fields are not checked,
@@ -219,6 +226,10 @@ func (sc *Scenario) validate() error {
 			sc.Steps[i].Device = sc.Devices[0]
 		} else if !seen[st.Device] {
 			return fmt.Errorf("step %d (%s): unknown device %q", i+1, st.Name, st.Device)
+		}
+		if len(st.Remove) > 0 && (len(st.Args) > 0 || st.Stdin != "" || len(st.Env) > 0 ||
+			len(st.Capture) > 0 || !reflect.ValueOf(st.Expect).IsZero()) {
+			return fmt.Errorf("step %d (%s): a remove step takes no args, stdin, env, expect or capture", i+1, st.Name)
 		}
 		for name := range st.Capture {
 			if name == "workdir" || strings.HasPrefix(name, "home.") || !varName.MatchString(name) {

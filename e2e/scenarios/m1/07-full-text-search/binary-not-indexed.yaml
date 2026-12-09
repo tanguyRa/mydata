@@ -1,0 +1,27 @@
+name: binary items containing the word are not returned
+description: >
+  Ticket M1-07, acceptance criterion 5. Only text is indexed: a binary file
+  (and an image) holding the word "invoice" in its bytes is not found by
+  `find invoice`, though its metadata still is.
+devices: [a]
+fixtures: fixtures
+steps:
+  - args: [init]
+  - args: [--json, put, invoice.txt]
+    capture: {txt: id}
+  - args: [--json, put, blob.bin]
+    capture: {blob: id}
+  - args: [--json, put, scan.png]
+    capture: {png: id}
+
+  - name: find invoice returns only the txt item
+    args: [--json, find, invoice]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${txt}"}]}
+      json_excludes: {.: [{id: "${blob}"}, {id: "${png}"}]}
+  - name: the binary items are still found by metadata
+    args: [--json, find, ext:bin]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${blob}"}]}

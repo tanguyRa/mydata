@@ -482,3 +482,46 @@ func TestJSONArrayAssertionFailuresAreReported(t *testing.T) {
 		})
 	}
 }
+
+func TestRemoveStepDeletesFilesAndDirectories(t *testing.T) {
+	src := `
+name: remove
+devices: [a]
+steps:
+  - args: [write, keep.txt, k]
+  - args: [write, gone.txt, g]
+  - args: [init]
+  - remove: [gone.txt, "${home.a}/store"]
+  - name: removed paths are gone, others stay
+    args: [echo, ok]
+    expect:
+      files:
+        - {path: gone.txt, exists: false}
+        - {path: "${home.a}/store", exists: false}
+        - {path: keep.txt, content: k}
+  - name: init works again once its marker is removed
+    args: [init]
+`
+	if err := runYAML(t, src); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRemoveStepFailsOnAMissingPath(t *testing.T) {
+	err := runYAML(t, "name: x\ndevices: [a]\nsteps:\n  - remove: [nothere]\n")
+	if err == nil || !strings.Contains(err.Error(), "remove nothere") {
+		t.Fatalf("want a remove failure naming the path, got %v", err)
+	}
+}
+
+func TestRemoveStepTakesNoCommand(t *testing.T) {
+	for _, step := range []string{
+		"  - remove: [x]\n    args: [echo]\n",
+		"  - remove: [x]\n    expect: {exit: 0}\n",
+		"  - remove: [x]\n    capture: {v: id}\n",
+	} {
+		if _, err := loadYAML(t, "name: x\ndevices: [a]\nsteps:\n"+step); err == nil {
+			t.Errorf("want a validation error for %q", step)
+		}
+	}
+}

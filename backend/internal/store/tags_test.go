@@ -170,8 +170,12 @@ func TestFindSeesEveryChange(t *testing.T) {
 	if err != nil || len(items) != 1 || items[0].Name != "Invoice" || !slices.Equal(items[0].Tags, []string{"work"}) {
 		t.Errorf("Find returned %+v, %v; want the renamed item with its tags", items, err)
 	}
-	if _, err := s.Find([]string{"work"}); !errors.Is(err, index.ErrInvalidTerm) {
-		t.Errorf("Find(work) err = %v, want ErrInvalidTerm", err)
+	// A bare word is a full-text term (M1-07): no item's text says "work".
+	if got, err := s.Find([]string{"work"}); err != nil || len(got) != 0 {
+		t.Errorf("Find(work) = %+v, %v; want no item and no error", got, err)
+	}
+	if _, err := s.Find([]string{"tag:"}); !errors.Is(err, index.ErrInvalidTerm) {
+		t.Errorf("Find(tag:) err = %v, want ErrInvalidTerm", err)
 	}
 }
 

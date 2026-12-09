@@ -313,3 +313,45 @@ func (ix *Index) Tags() ([]TagCount, error) {
 	}
 	return out, nil
 }
+
+// Doc is an item with its searchable text (package extract); Text is empty
+// for an item with no text.
+type Doc struct {
+	Item item.Item
+	Text string
+}
+
+// Hit is one item found by Search, with a short snippet of its text around
+// the match of the full-text terms; Snippet is empty when the query has no
+// full-text term.
+type Hit struct {
+	ID      string
+	Snippet string
+}
+
+// ReplaceDocs is ReplaceAt for items with their text: afterwards the index
+// holds exactly docs, their text searchable by full-text terms.
+func (ix *Index) ReplaceDocs(docs []Doc, position string) error {
+	// RED stub: the text is dropped.
+	items := make([]item.Item, 0, len(docs))
+	for _, d := range docs {
+		items = append(items, d.Item)
+	}
+	return ix.ReplaceAt(items, position)
+}
+
+// Search returns the items matching every term, sorted by ID, each with a
+// snippet. Besides the tag terms of Find, a bare word is a full-text term
+// and a term holding a space, or wrapped in double quotes, is a phrase.
+func (ix *Index) Search(terms []string) ([]Hit, error) {
+	// RED stub: tag terms only, no snippet.
+	ids, err := ix.Find(terms)
+	if err != nil {
+		return nil, err
+	}
+	hits := make([]Hit, 0, len(ids))
+	for _, id := range ids {
+		hits = append(hits, Hit{ID: id})
+	}
+	return hits, nil
+}
