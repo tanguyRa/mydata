@@ -30,9 +30,9 @@ steps:
     args: [tags]
     expect:
       stdout_regex:
-        - '(?m)^work/clientA\s+1\s*$'
-        - '(?m)^home\s+2\s*$'
-        - '(?m)^type:markdown\s+2\s+\(system\)\s*$'
+        - '(?m)^work/clientA\s+1$'   # no trailing spaces
+        - '(?m)^home\s+2$'
+        - '(?m)^type:markdown\s+2\s+\(system\)$'
 
   - name: an untagged tag disappears from the list
     args: [untag, "${a}", work/clientA]

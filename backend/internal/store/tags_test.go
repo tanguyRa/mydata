@@ -196,6 +196,28 @@ func TestTheIndexIsRebuiltWhenMissing(t *testing.T) {
 	}
 }
 
+func TestACorruptIndexIsRebuilt(t *testing.T) {
+	dir, s := newStore(t)
+	a := put(t, s, "a.md", "# A\n")
+	if _, err := s.Tag(a.ID, []string{"work"}); err != nil {
+		t.Fatal(err)
+	}
+	findIDs(t, s, "tag:work")
+	ixDir := filepath.Join(dir, "index")
+	entries, err := os.ReadDir(ixDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if err := os.WriteFile(filepath.Join(ixDir, e.Name()), []byte("not a database"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := findIDs(t, s, "tag:work"); !slices.Equal(got, []string{a.ID}) {
+		t.Errorf("after corrupting the index, Find(tag:work) = %q, want [a]", got)
+	}
+}
+
 func TestTagsListsUserAndSystemTagsWithCounts(t *testing.T) {
 	_, s := newStore(t)
 	a := put(t, s, "a.md", "# A\n")

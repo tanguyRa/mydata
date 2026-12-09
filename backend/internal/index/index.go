@@ -86,32 +86,29 @@ CREATE INDEX item_tags_item ON item_tags(item);
 `
 
 // Open opens the index stored in dir, creating dir and an empty index if
-// needed.
+// needed. An index it cannot read, or of another schema version, is
+// replaced by an empty one.
 func Open(dir string) (*Index, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("index: create directory: %w", err)
 	}
 	path := filepath.Join(dir, fileName)
-	ix, err := open(path)
-	if err != nil {
-		return nil, err
-	}
-	version, err := ix.meta("schema")
-	if err != nil {
+	if ix, err := open(path); err == nil {
+		version, err := ix.meta("schema")
+		if err == nil && version == schemaVersion {
+			return ix, nil
+		}
 		ix.Close()
-		return nil, err
 	}
-	if version == schemaVersion {
-		return ix, nil
-	}
-	// A new or outdated index: start over (it is derived data).
-	ix.Close()
+	// A new, outdated or unreadable (corrupt) index: start over, it is
+	// derived data.
 	for _, suffix := range []string{"", "-wal", "-shm", "-journal"} {
 		if err := os.Remove(path + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, fmt.Errorf("index: remove outdated index: %w", err)
 		}
 	}
-	if ix, err = open(path); err != nil {
+	ix, err := open(path)
+	if err != nil {
 		return nil, err
 	}
 	if err := ix.create(); err != nil {

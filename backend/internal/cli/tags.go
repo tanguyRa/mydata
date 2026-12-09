@@ -1,10 +1,12 @@
 package cli
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
 	"math"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 
@@ -73,11 +75,27 @@ type findEntry struct {
 type findResult []findEntry
 
 func (r findResult) human(w io.Writer) {
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	rows := make([][]string, 0, len(r))
 	for _, f := range r {
-		fmt.Fprintf(tw, "%s\t%s\t%s\n", f.ID, f.Name, strings.Join(f.Tags, " "))
+		rows = append(rows, []string{f.ID, f.Name, strings.Join(f.Tags, " ")})
+	}
+	writeTable(w, rows)
+}
+
+// writeTable prints rows as space-aligned columns, without trailing
+// spaces when a row's last cells are empty.
+func writeTable(w io.Writer, rows [][]string) {
+	var buf bytes.Buffer
+	tw := tabwriter.NewWriter(&buf, 0, 0, 2, ' ', 0)
+	for _, row := range rows {
+		fmt.Fprintln(tw, strings.Join(row, "\t"))
 	}
 	tw.Flush()
+	for _, line := range strings.SplitAfter(buf.String(), "\n") {
+		if line != "" {
+			fmt.Fprintln(w, strings.TrimRight(line, " \n"))
+		}
+	}
 }
 
 func runFind(e *env, args []string) (result, error) {
@@ -113,15 +131,15 @@ type tagsEntry struct {
 type tagsResult []tagsEntry
 
 func (r tagsResult) human(w io.Writer) {
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	rows := make([][]string, 0, len(r))
 	for _, t := range r {
 		mark := ""
 		if t.System {
 			mark = "(system)"
 		}
-		fmt.Fprintf(tw, "%s\t%d\t%s\n", t.Tag, t.Count, mark)
+		rows = append(rows, []string{t.Tag, strconv.Itoa(t.Count), mark})
 	}
-	tw.Flush()
+	writeTable(w, rows)
 }
 
 func runTags(e *env, args []string) (result, error) {

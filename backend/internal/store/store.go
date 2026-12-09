@@ -408,6 +408,12 @@ func (s *Store) Tags() ([]index.TagCount, error) {
 	return tags, err
 }
 
+// indexDerivation names how the index is derived from the log (the item
+// model's op kinds, the system tags). Bump it when that changes: a binary
+// that derives differently then rebuilds an index another one wrote at the
+// same log position (an older binary skips op kinds it does not know).
+const indexDerivation = "d1"
+
 // withIndex opens the index, brings it up to date with the operation log
 // and calls f with it and the item model it reflects.
 func (s *Store) withIndex(f func(*index.Index, *item.Model) error) (err error) {
@@ -428,9 +434,10 @@ func (s *Store) withIndex(f func(*index.Index, *item.Model) error) (err error) {
 			err = cerr
 		}
 	}()
-	// The log position: its length and latest HLC. Ops are only ever
-	// appended, so a changed log changes its position.
-	pos := fmt.Sprintf("%d", len(ops))
+	// The log position: what the index derives from the log (indexDerivation),
+	// the log's length and its last HLC. Ops are only ever appended, so a
+	// changed log changes its position.
+	pos := fmt.Sprintf("%s %d", indexDerivation, len(ops))
 	if n := len(ops); n > 0 {
 		pos += fmt.Sprintf(" %d.%d", ops[n-1].HLC.Wall, ops[n-1].HLC.Logical)
 	}
