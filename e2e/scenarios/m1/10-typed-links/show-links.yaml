@@ -1,0 +1,51 @@
+name: show lists outgoing and incoming links with the other item's name
+description: >
+  Ticket M1-10, acceptance criterion 1 (user story 19). `link A B` makes a
+  directed link of the default type `references`; `show A` lists B as
+  outgoing, `show B` lists A as incoming, each with the other item's name.
+  JSON: show gains `links: {outgoing: [{id, name, type}], incoming: [...]}`
+  (always arrays); link prints `{from, to, type}`.
+devices: [a]
+fixtures: fixtures
+steps:
+  - args: [init]
+  - args: [--json, put, alpha.md]
+    capture: {a: id}
+  - args: [--json, put, beta.md]
+    capture: {b: id}
+
+  - name: a new item has no links
+    args: [--json, show, "${a}"]
+    expect:
+      json_len: {links.outgoing: 0, links.incoming: 0}
+
+  - name: link A to B, default type references
+    args: [--json, link, "${a}", "${b}"]
+    expect:
+      json: {from: "${a}", to: "${b}", type: references}
+
+  - name: show A lists B outgoing
+    args: [--json, show, "${a}"]
+    expect:
+      json_len: {links.outgoing: 1, links.incoming: 0}
+      json: {links.outgoing.0: {id: "${b}", name: beta.md, type: references}}
+
+  - name: show B lists A incoming
+    args: [--json, show, "${b}"]
+    expect:
+      json_len: {links.outgoing: 0, links.incoming: 1}
+      json: {links.incoming.0: {id: "${a}", name: alpha.md, type: references}}
+
+  - name: the human show names the linked item and the link type
+    args: [show, "${a}"]
+    expect:
+      stdout_contains: ["${b}", beta.md, references]
+  - args: [show, "${b}"]
+    expect:
+      stdout_contains: ["${a}", alpha.md, references]
+
+  - name: the other item's current name is shown after a rename
+    args: [rename, "${b}", "Beta notes"]
+  - args: [--json, show, "${a}"]
+    expect:
+      json: {links.outgoing.0: {id: "${b}", name: Beta notes, type: references}}

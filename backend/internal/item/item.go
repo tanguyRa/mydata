@@ -55,6 +55,10 @@ type Item struct {
 	Tags []string
 	// SystemTags are the system tags derived on put, sorted.
 	SystemTags []string
+	// LinksOut are the links from this item, LinksIn those to it; each
+	// sorted by type, then by the other item's ID.
+	LinksOut []Link
+	LinksIn  []Link
 }
 
 // Current is the item's latest version.
