@@ -1,0 +1,41 @@
+name: a malformed CSV is stored, retrievable and flagged
+description: >
+  Ticket M1-09, acceptance criterion 6 (user story 17). broken.csv has an
+  unterminated quote. It is still stored, `get` returns it byte-identical,
+  it is full-text indexed as text, and `show` reports the parse problem
+  (`parse_error` in --json).
+devices: [a]
+fixtures: fixtures
+steps:
+  - args: [init]
+  - name: put accepts a malformed CSV
+    args: [--json, put, broken.csv]
+    capture: {broken: id}
+
+  - name: get returns it byte-identical
+    args: [get, "${broken}"]
+    expect:
+      stdout_file: broken.csv
+  - name: show --json flags the parse problem
+    args: [--json, show, "${broken}"]
+    expect:
+      json: {name: broken.csv}
+      json_regex:
+        content_type: '^text/csv'
+        parse_error: '.+'
+  - name: human show reports the parse problem
+    args: [show, "${broken}"]
+    expect:
+      stdout_regex: ['(?i)(pars|malformed|invalid).*csv|csv.*(pars|malformed|invalid)|parse error']
+  - name: it is full-text indexed as text
+    args: [--json, find, Zanzibar]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${broken}"}]}
+
+  - name: a well-formed CSV next to it is parsed
+    args: [--json, put, people.csv]
+    capture: {people: id}
+  - args: [--json, show, "${people}"]
+    expect:
+      json: {rows: 3}

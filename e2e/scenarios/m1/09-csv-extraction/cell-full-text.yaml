@@ -1,0 +1,31 @@
+name: a value from a CSV cell is found by full-text search
+description: >
+  Ticket M1-09, acceptance criterion 5 (user story 17). Cell contents are
+  full-text indexed: `find Timbuktu` (a city cell in people.csv) returns
+  it, with a snippet showing the match.
+devices: [a]
+fixtures: fixtures
+steps:
+  - args: [init]
+  - args: [--json, put, people.csv]
+    capture: {people: id}
+  - args: [--json, put, phones.csv]
+  - args: [--json, put, notes.txt]
+
+  - name: a cell value finds the CSV
+    args: [--json, find, Timbuktu]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${people}", name: people.csv}]}
+      json_regex:
+        0.snippet: '(?i)timbuktu'
+  - name: an email address in a cell finds the CSV
+    args: [--json, find, '"zoe@example.com"']
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${people}"}]}
+  - name: full text and CSV terms combine
+    args: [--json, find, Lyon, column:city]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${people}"}]}

@@ -25,6 +25,10 @@
 // without reading chunks. Both are omitted when the content declares
 // nothing (format decision, to freeze in #16; versions stored before M1-08
 // carry none).
+// A CSV version carries its table (header, row count or parse error) in
+// its Version body, derived once on put: format decision to confirm in the
+// format freeze (#16), as it puts extractor output in the log (the
+// alternative is deriving it in the index from the content).
 // User tags are an add/remove set (ADR-0004): replayed in HLC order, the
 // latest of a tag's item.tag and item.untag decides whether the item
 // carries it.
@@ -63,6 +67,9 @@ type Version struct {
 	// when the version is stored; absent when it declares nothing.
 	DerivedTags []string   `json:"derived_tags,omitempty"`
 	ContentDate *time.Time `json:"content_date,omitempty"`
+	// Table is what the CSV extractor found in a CSV version's content (nil
+	// for other content).
+	Table *Table `json:"table,omitempty"`
 	// Created is the wall time of the operation that added the version; it
 	// is not part of operation bodies (Rebuild sets it from the op's HLC).
 	Created time.Time `json:"-"`

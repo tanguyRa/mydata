@@ -199,6 +199,8 @@ func (s *Store) importFile(p, root, rel string, imported map[string]item.Item) (
 		return oplog.Op{}, 0, fmt.Errorf("not a regular file")
 	}
 	if it, ok := imported[rel]; ok {
+		// The same content path as put and version, so a new version gets
+		// what its content declares and a CSV's table.
 		v, err := s.storeVersion(f, it.ContentType)
 		if err != nil {
 			return oplog.Op{}, 0, err

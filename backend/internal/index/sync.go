@@ -101,7 +101,7 @@ func (ix *Index) Sync(items []item.Item, position string, texts Texts) error {
 }
 
 // fingerprint sums what the index stores of it besides its text: when it
-// is unchanged, so are the item's row, tags and links.
+// is unchanged, so are the item's row, tags, links and table columns.
 func fingerprint(it item.Item) string {
 	b, err := json.Marshal(struct {
 		Name, ContentType       string
@@ -109,7 +109,8 @@ func fingerprint(it item.Item) string {
 		Tags, SystemTags        []string
 		DerivedTags             []string
 		Links                   []item.Link
-	}{it.Name, it.ContentType, it.Current().Size, unixSeconds(it.EventDate), unixSeconds(it.Created), it.Tags, it.SystemTags, it.DerivedTags, it.LinksOut})
+		Table                   *item.Table
+	}{it.Name, it.ContentType, it.Current().Size, unixSeconds(it.EventDate), unixSeconds(it.Created), it.Tags, it.SystemTags, it.DerivedTags, it.LinksOut, it.Current().Table})
 	if err != nil { // plain strings and numbers: cannot happen
 		panic(err)
 	}
@@ -126,8 +127,8 @@ func setPosition(tx *sql.Tx, position string) error {
 // item_text is an external-content table: its entries are added and
 // removed by hand, a removal giving the text that was indexed.
 type writer struct {
-	tx                                *sql.Tx
-	insItem, insTag, insLink, insText *sql.Stmt
+	tx                                        *sql.Tx
+	insItem, insTag, insLink, insText, insCol *sql.Stmt
 }
 
 func newWriter(tx *sql.Tx) (*writer, error) {
@@ -136,10 +137,11 @@ func newWriter(tx *sql.Tx) (*writer, error) {
 		stmt **sql.Stmt
 		q    string
 	}{
-		{&w.insItem, `INSERT INTO items(id, name, content_type, size, event_date, created, text, text_key, fingerprint) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`},
+		{&w.insItem, `INSERT INTO items(id, name, content_type, size, event_date, created, text, text_key, fingerprint, rows) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`},
 		{&w.insTag, `INSERT OR IGNORE INTO item_tags(tag, item, system) VALUES (?, ?, ?)`},
 		{&w.insLink, `INSERT OR IGNORE INTO links(src, dst, type) VALUES (?, ?, ?)`},
 		{&w.insText, `INSERT INTO item_text(rowid, text) VALUES (?, ?)`},
+		{&w.insCol, `INSERT OR IGNORE INTO item_columns(name, item) VALUES (?, ?)`},
 	} {
 		stmt, err := tx.Prepare(s.q)
 		if err != nil {
@@ -152,7 +154,7 @@ func newWriter(tx *sql.Tx) (*writer, error) {
 }
 
 func (w *writer) close() {
-	for _, s := range []*sql.Stmt{w.insItem, w.insTag, w.insLink, w.insText} {
+	for _, s := range []*sql.Stmt{w.insItem, w.insTag, w.insLink, w.insText, w.insCol} {
 		if s != nil {
 			s.Close()
 		}
@@ -169,7 +171,7 @@ func nullText(text string) any {
 
 // insert adds a new item; key and fp may be nil (unknown).
 func (w *writer) insert(it item.Item, text string, key, fp any) error {
-	res, err := w.insItem.Exec(it.ID, it.Name, it.ContentType, it.Current().Size, unixSeconds(it.EventDate), unixSeconds(it.Created), nullText(text), key, fp)
+	res, err := w.insItem.Exec(it.ID, it.Name, it.ContentType, it.Current().Size, unixSeconds(it.EventDate), unixSeconds(it.Created), nullText(text), key, fp, rowCount(it))
 	if err != nil {
 		return err
 	}
@@ -182,7 +184,7 @@ func (w *writer) insert(it item.Item, text string, key, fp any) error {
 			return err
 		}
 	}
-	return w.addTagsLinks(rowid, it)
+	return w.addRelated(rowid, it)
 }
 
 // update rewrites an indexed item in place, keeping its stored text when
@@ -201,22 +203,22 @@ func (w *writer) update(rowid int64, it item.Item, keepText bool, text, key, fp 
 			}
 		}
 	}
-	if _, err := w.tx.Exec(`UPDATE items SET name = ?, content_type = ?, size = ?, event_date = ?, created = ?, text_key = ?, fingerprint = ? WHERE rowid = ?`,
-		it.Name, it.ContentType, it.Current().Size, unixSeconds(it.EventDate), unixSeconds(it.Created), key, fp, rowid); err != nil {
+	if _, err := w.tx.Exec(`UPDATE items SET name = ?, content_type = ?, size = ?, event_date = ?, created = ?, text_key = ?, fingerprint = ?, rows = ? WHERE rowid = ?`,
+		it.Name, it.ContentType, it.Current().Size, unixSeconds(it.EventDate), unixSeconds(it.Created), key, fp, rowCount(it), rowid); err != nil {
 		return err
 	}
-	if err := w.dropTagsLinks(rowid, it.ID); err != nil {
+	if err := w.dropRelated(rowid, it.ID); err != nil {
 		return err
 	}
-	return w.addTagsLinks(rowid, it)
+	return w.addRelated(rowid, it)
 }
 
-// remove drops an item, its text, tags and links.
+// remove drops an item, its text, tags, links and table columns.
 func (w *writer) remove(rowid int64, id string) error {
 	if err := w.unindexText(rowid); err != nil {
 		return err
 	}
-	if err := w.dropTagsLinks(rowid, id); err != nil {
+	if err := w.dropRelated(rowid, id); err != nil {
 		return err
 	}
 	_, err := w.tx.Exec(`DELETE FROM items WHERE rowid = ?`, rowid)
@@ -229,15 +231,19 @@ func (w *writer) unindexText(rowid int64) error {
 	return err
 }
 
-func (w *writer) dropTagsLinks(rowid int64, id string) error {
-	if _, err := w.tx.Exec(`DELETE FROM item_tags WHERE item = ?`, rowid); err != nil {
-		return err
+// dropRelated removes an item's tags, outgoing links and table columns.
+func (w *writer) dropRelated(rowid int64, id string) error {
+	for _, q := range []string{`DELETE FROM item_tags WHERE item = ?`, `DELETE FROM item_columns WHERE item = ?`} {
+		if _, err := w.tx.Exec(q, rowid); err != nil {
+			return err
+		}
 	}
 	_, err := w.tx.Exec(`DELETE FROM links WHERE src = ?`, id)
 	return err
 }
 
-func (w *writer) addTagsLinks(rowid int64, it item.Item) error {
+// addRelated adds an item's tags, outgoing links and table columns.
+func (w *writer) addRelated(rowid int64, it item.Item) error {
 	for _, list := range []struct {
 		tags   []string
 		system bool
@@ -252,6 +258,30 @@ func (w *writer) addTagsLinks(rowid int64, it item.Item) error {
 		if _, err := w.insLink.Exec(l.From, l.To, l.Type); err != nil {
 			return err
 		}
+	}
+	if t := parsedTable(it); t != nil {
+		for _, c := range t.Columns {
+			if _, err := w.insCol.Exec(columnName(c), rowid); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// parsedTable is the table of it's current version, nil when it has none
+// or its content did not parse as CSV.
+func parsedTable(it item.Item) *item.Table {
+	if t := it.Current().Table; t != nil && t.Error == "" {
+		return t
+	}
+	return nil
+}
+
+// rowCount is the items.rows column of it: NULL unless it is a parsed CSV.
+func rowCount(it item.Item) any {
+	if t := parsedTable(it); t != nil {
+		return t.Rows
 	}
 	return nil
 }

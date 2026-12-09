@@ -1,0 +1,28 @@
+name: a semicolon-delimited CSV is parsed the same way
+description: >
+  Ticket M1-09, acceptance criterion 3 (user story 17). clients.csv uses
+  `;` (with a quoted value holding a comma); its columns and row count are
+  detected like a comma-delimited file's, and column: finds it.
+devices: [a]
+fixtures: fixtures
+steps:
+  - args: [init]
+  - args: [--json, put, clients.csv]
+    capture: {clients: id}
+
+  - name: show --json has the columns and the row count
+    args: [--json, show, "${clients}"]
+    expect:
+      json:
+        columns: [name, email, city]
+        rows: 3
+  - name: column:email finds it
+    args: [--json, find, column:email]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${clients}"}]}
+  - name: rows:>2 finds it
+    args: [--json, find, "rows:>2"]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${clients}"}]}

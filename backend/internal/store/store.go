@@ -303,6 +303,11 @@ func detectContentType(name string, head []byte) string {
 	return t
 }
 
+func isCSV(contentType string) bool {
+	mt, _, _ := strings.Cut(contentType, ";")
+	return strings.EqualFold(strings.TrimSpace(mt), "text/csv")
+}
+
 type countingReader struct {
 	r io.Reader
 	n int64
@@ -474,8 +479,10 @@ func (s *Store) Tags() ([]index.TagCount, error) {
 // d3: item.link / item.unlink (the links table).
 // d4: item.set_date (the event date override and its source).
 // d5: the items' text (package extract), searched by full-text terms.
-// d6: derived tags (item_tags, system 0) and Markdown text.
-const indexDerivation = "d6"
+// d6: CSV tables (columns and row counts) and text/csv text.
+// d7: derived tags (item_tags, system 0) and Markdown text, with CSV
+// tables (derived on one content write path, storeVersion).
+const indexDerivation = "d7"
 
 // indexDir is the index's directory in the data dir.
 const indexDir = "index"

@@ -215,3 +215,39 @@ func TestRenameTagLeavesDerivedTagsToTheContent(t *testing.T) {
 		t.Errorf("tag:idea = %q, want both (still derived)", got)
 	}
 }
+
+// Put, a new version and import all store content through one write path:
+// an imported Markdown note gets its derived tags and date and an imported
+// CSV its table, in the same import and again when re-imported.
+func TestImportedMarkdownAndCSVBothGetTheirMetadata(t *testing.T) {
+	_, s := newStore(t)
+	root := filepath.Join(t.TempDir(), "mixed")
+	writeTree(t, root, map[string]string{
+		"n.md":  "---\ndate: 2023-04-05\n---\nA thought #idea\n",
+		"t.csv": "name,email\nann,a@x\n",
+	}, fixtureMtime)
+	wantReport(t, doImport(t, s, root, store.ImportOptions{}), 2, 0, 0)
+	its := find(t, s, "tag:idea")
+	if len(its) != 1 || its[0].Name != "n.md" {
+		t.Fatalf("tag:idea = %q, want [n.md]", names(its))
+	}
+	checkEventDate(t, its[0], april2023, item.DateSourceContent)
+	if got := names(find(t, s, "column:email rows:1")); !slices.Equal(got, []string{"t.csv"}) {
+		t.Errorf("column:email rows:1 = %q, want [t.csv]", got)
+	}
+	if got := names(find(t, s, "-rows:>=0 tag:idea")); !slices.Equal(got, []string{"n.md"}) {
+		t.Errorf("-rows:>=0 tag:idea = %q, want [n.md] (a note has no table)", got)
+	}
+
+	writeTree(t, root, map[string]string{
+		"n.md":  "A thought #plan\n",
+		"t.csv": "name,phone\nann,1\nbob,2\n",
+	}, fixtureMtime.Add(time.Hour))
+	wantReport(t, doImport(t, s, root, store.ImportOptions{}), 0, 2, 0)
+	if got := names(find(t, s, "tag:plan")); !slices.Equal(got, []string{"n.md"}) {
+		t.Errorf("tag:plan after re-import = %q, want [n.md]", got)
+	}
+	if got := names(find(t, s, "column:phone rows:2")); !slices.Equal(got, []string{"t.csv"}) {
+		t.Errorf("column:phone rows:2 after re-import = %q, want [t.csv]", got)
+	}
+}

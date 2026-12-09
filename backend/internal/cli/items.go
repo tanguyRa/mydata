@@ -34,12 +34,18 @@ type itemResult struct {
 	SystemTags  []string `json:"system_tags"`
 	// Chunks is the current version's chunk count.
 	Chunks int `json:"chunks"`
+	// Columns and Rows are a CSV's header and data row count (current
+	// version); ParseError says why a CSV did not parse instead. All three
+	// are absent for other items.
+	Columns    []string `json:"columns,omitempty"`
+	Rows       *int     `json:"rows,omitempty"`
+	ParseError string   `json:"parse_error,omitempty"`
 	// Origin is the file an imported item comes from (absent otherwise).
 	Origin *item.Origin `json:"origin,omitempty"`
 }
 
 func newItemResult(it item.Item) itemResult {
-	return itemResult{
+	r := itemResult{
 		ID:              it.ID,
 		Name:            it.Name,
 		Size:            it.Current().Size,
@@ -54,6 +60,15 @@ func newItemResult(it item.Item) itemResult {
 		Chunks:          len(it.Current().Chunks),
 		Origin:          it.Origin,
 	}
+	if t := it.Current().Table; t != nil {
+		if t.Error != "" {
+			r.ParseError = t.Error
+		} else {
+			rows := t.Rows
+			r.Columns, r.Rows = nonNil(t.Columns), &rows
+		}
+	}
+	return r
 }
 
 // nonNil makes an empty list marshal as [] rather than null.
@@ -76,6 +91,13 @@ func (r itemResult) human(w io.Writer) {
 	fmt.Fprintf(w, "Derived tags: %s\n", strings.Join(r.DerivedTags, " "))
 	fmt.Fprintf(w, "System tags:  %s\n", strings.Join(r.SystemTags, " "))
 	fmt.Fprintf(w, "Chunks:       %d\n", r.Chunks)
+	if r.Rows != nil {
+		fmt.Fprintf(w, "Columns:      %s\n", strings.Join(r.Columns, ", "))
+		fmt.Fprintf(w, "Rows:         %d\n", *r.Rows)
+	}
+	if r.ParseError != "" {
+		fmt.Fprintf(w, "CSV:          parse error: %s\n", r.ParseError)
+	}
 	if r.Origin != nil {
 		fmt.Fprintf(w, "Origin:       %s\n", filepath.Join(r.Origin.Root, filepath.FromSlash(r.Origin.Path)))
 	}

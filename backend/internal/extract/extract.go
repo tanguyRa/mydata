@@ -8,6 +8,10 @@
 //     UTF-8.
 //   - text/markdown: the body as text, plus derived tags and an event date
 //     from the YAML front matter and the body's #hashtags (markdown.go).
+//   - text/csv: the content as text, decoded like text/plain, so cell
+//     values are searchable (even when the CSV does not parse). CSV also
+//     derives a CSV's Table (delimiter, header, row count), which the
+//     store records on the version.
 //
 // Other content types (binary, images, PDFs, ...) have no text and are
 // indexed by metadata only.
@@ -34,6 +38,13 @@ func Has(contentType string, size int64) bool {
 	return size <= MaxSize && extractors[mediaType(contentType)] != nil
 }
 
+// Declares reports whether content of the given content type may declare
+// metadata that Extract derives (Content's Tags and Date: Markdown), so a
+// caller buffers only such content for Extract.
+func Declares(contentType string) bool {
+	return mediaType(contentType) == "text/markdown"
+}
+
 // Text returns the searchable text of content of the given content type
 // (as stored on the item, parameters included), and false when that type
 // has no extractor or content is larger than MaxSize. The text is valid
@@ -47,6 +58,7 @@ func Text(contentType string, content []byte) (string, bool) {
 var extractors = map[string]func([]byte) Content{
 	"text/plain":    func(b []byte) Content { return Content{Text: plainText(b)} },
 	"text/markdown": markdown,
+	"text/csv":      func(b []byte) Content { return Content{Text: plainText(b)} },
 }
 
 func mediaType(contentType string) string {

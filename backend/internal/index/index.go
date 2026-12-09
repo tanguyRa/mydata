@@ -15,6 +15,11 @@
 //   - linked:<id>[/<type>]      either direction
 //     The optional /<type> keeps only links of that type
 //     (`linked:01J.../attachment-of`); IDs hold no `/`.
+//   - column:<name> matches CSVs with a column of that name (case-
+//     insensitive, surrounding spaces ignored)
+//   - rows:[op]N matches CSVs by data row count, op one of > >= < <= or
+//     none (equal); items that are not parsed CSVs have no row count and
+//     match no rows: term (so -rows:... takes them in)
 //   - a bare word or a "quoted phrase" (query.Text) matches the item's
 //     text (Doc.Text), case-insensitively and ignoring diacritics; a
 //     phrase matches its words adjacent and in order. The value is always
@@ -32,7 +37,7 @@
 //
 //	meta(key, value)             schema version, log position of the content
 //	items(rowid, id, name, content_type, size, event_date, created, text,
-//	      text_key, fingerprint)
+//	      text_key, fingerprint, rows)
 //	                             indexed on event_date for date: ranges;
 //	                             text is NULL for an item without text;
 //	                             text_key names what text was derived from
@@ -45,6 +50,10 @@
 //	                             derived or system; system is 1 only for
 //	                             system tags)
 //	links(src, dst, type)        one row per link, by item ID
+//	item_columns(name, item)     one row per column of a CSV's header,
+//	                             the name lowercased and trimmed; items.rows
+//	                             is its row count (NULL for an item that is
+//	                             not a parsed CSV)
 //
 // items keeps an integer rowid so the full-text table uses it as its
 // external-content key (the text is stored once, in items); dates are Unix seconds (rounded down; nanoseconds
@@ -74,7 +83,9 @@ import (
 // 3: the items_event_date index (date: terms); dates in Unix seconds.
 // 4: items.text and the item_text full-text table.
 // 5: items.text_key and items.fingerprint (incremental Sync).
-const schemaVersion = "5"
+// 6: items.rows and item_columns (CSV tables: column: and rows: terms).
+// 7: derived tags (item_tags, system 0) alongside CSV tables.
+const schemaVersion = "7"
 
 const fileName = "index.db"
 
@@ -108,7 +119,8 @@ CREATE TABLE items (
 	created      INTEGER NOT NULL,
 	text         TEXT,
 	text_key     TEXT,
-	fingerprint  TEXT
+	fingerprint  TEXT,
+	rows         INTEGER
 );
 CREATE VIRTUAL TABLE item_text USING fts5(
 	text,
@@ -123,6 +135,12 @@ CREATE TABLE item_tags (
 	PRIMARY KEY (tag, item)
 ) WITHOUT ROWID;
 CREATE INDEX item_tags_item ON item_tags(item);
+CREATE TABLE item_columns (
+	name TEXT NOT NULL,
+	item INTEGER NOT NULL REFERENCES items(rowid) ON DELETE CASCADE,
+	PRIMARY KEY (name, item)
+) WITHOUT ROWID;
+CREATE INDEX item_columns_item ON item_columns(item);
 CREATE INDEX items_event_date ON items(event_date);
 CREATE TABLE links (
 	src  TEXT NOT NULL,
@@ -256,7 +274,7 @@ func (ix *Index) ReplaceDocs(docs []Doc, position string) error {
 		return fmt.Errorf("index: replace: %w", err)
 	}
 	defer tx.Rollback()
-	for _, q := range []string{`INSERT INTO item_text(item_text) VALUES ('delete-all')`, `DELETE FROM links`, `DELETE FROM item_tags`, `DELETE FROM items`} {
+	for _, q := range []string{`INSERT INTO item_text(item_text) VALUES ('delete-all')`, `DELETE FROM links`, `DELETE FROM item_tags`, `DELETE FROM item_columns`, `DELETE FROM items`} {
 		if _, err := tx.Exec(q); err != nil {
 			return fmt.Errorf("index: replace: %w", err)
 		}

@@ -303,3 +303,24 @@ func TestImportOfAFewThousandFilesIsFast(t *testing.T) {
 		t.Errorf("tag:import/d07 = %d items, want %d", got, n/30)
 	}
 }
+
+func TestImportedCSVsAndTheirNewVersionsGetTheirTable(t *testing.T) {
+	_, s := newStore(t)
+	root := fixtureTree(t) // top.csv: header x,y and one row
+	doImport(t, s, root, store.ImportOptions{})
+	if got := names(find(t, s, "column:x")); !slices.Equal(got, []string{"top.csv"}) {
+		t.Fatalf("column:x = %v, want [top.csv]", got)
+	}
+	if got := names(find(t, s, "rows:1")); !slices.Equal(got, []string{"top.csv"}) {
+		t.Errorf("rows:1 = %v, want [top.csv]", got)
+	}
+
+	writeTree(t, root, map[string]string{"top.csv": "x,z\n1,2\n3,4\n"}, fixtureMtime.Add(time.Hour))
+	wantReport(t, doImport(t, s, root, store.ImportOptions{}), 0, 1, 2)
+	if got := names(find(t, s, "column:z rows:2")); !slices.Equal(got, []string{"top.csv"}) {
+		t.Errorf("column:z rows:2 after re-import = %v, want [top.csv]", got)
+	}
+	if got := names(find(t, s, "column:y")); len(got) != 0 {
+		t.Errorf("column:y after re-import = %v, want none (the current version's header)", got)
+	}
+}
