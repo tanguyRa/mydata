@@ -48,6 +48,9 @@ const (
 type Version struct {
 	Chunks []chunk.ID `json:"chunks"`
 	Size   int64      `json:"size"`
+	// Table is what the CSV extractor found in a CSV version's content (nil
+	// for other content).
+	Table *Table `json:"table,omitempty"`
 	// Created is the wall time of the operation that added the version; it
 	// is not part of operation bodies (Rebuild sets it from the op's HLC).
 	Created time.Time `json:"-"`

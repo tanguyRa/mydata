@@ -1,0 +1,46 @@
+name: rows:>N and rows:<N compare row counts
+description: >
+  Ticket M1-09, acceptance criterion 4 (user story 17). people.csv has 3
+  data rows, phones.csv 1. `rows:>2` finds people.csv, `rows:<2`
+  phones.csv; items that are not CSVs have no rows and match neither. A
+  row count that is not a number is an invalid term.
+devices: [a]
+fixtures: fixtures
+steps:
+  - args: [init]
+  - args: [--json, put, people.csv]
+    capture: {people: id}
+  - args: [--json, put, phones.csv]
+    capture: {phones: id}
+  - args: [--json, put, notes.txt]
+    capture: {notes: id}
+
+  - name: rows:>2 finds the 3-row CSV
+    args: [--json, find, "rows:>2"]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${people}"}]}
+  - name: rows:<2 finds the 1-row CSV, not the txt item
+    args: [--json, find, "rows:<2"]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${phones}"}]}
+  - name: rows:>1000 finds nothing
+    args: [--json, find, "rows:>1000"]
+    expect:
+      json_len: {.: 0}
+  - name: rows:>=1 finds both CSVs
+    args: [--json, find, "rows:>=1"]
+    expect:
+      json_len: {.: 2}
+      json_contains: {.: [{id: "${people}"}, {id: "${phones}"}]}
+  - name: rows:3 is an exact count
+    args: [--json, find, "rows:3"]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${people}"}]}
+  - name: a row count that is not a number is invalid
+    args: [--json, find, "rows:>many"]
+    expect:
+      exit: nonzero
+      json: {error.code: invalid_term}

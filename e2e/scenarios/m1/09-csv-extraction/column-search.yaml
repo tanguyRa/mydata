@@ -1,0 +1,46 @@
+name: column:<name> finds CSVs with that header
+description: >
+  Ticket M1-09, acceptance criterion 2 (user story 17). `find column:email`
+  returns people.csv; `find column:phone` does not (it returns the CSV that
+  has a phone column). Column names match case-insensitively; a word that
+  is only in a txt item is not a column.
+devices: [a]
+fixtures: fixtures
+steps:
+  - args: [init]
+  - args: [--json, put, people.csv]
+    capture: {people: id}
+  - args: [--json, put, phones.csv]
+    capture: {phones: id}
+  - args: [--json, put, notes.txt]
+
+  - name: column:email returns people.csv only
+    args: [--json, find, column:email]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${people}", name: people.csv}]}
+  - name: column:phone does not return people.csv
+    args: [--json, find, column:phone]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${phones}"}]}
+      json_excludes: {.: [{id: "${people}"}]}
+  - name: column names match case-insensitively
+    args: [--json, find, column:EMAIL]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${people}"}]}
+  - name: a shared column finds both CSVs
+    args: [--json, find, column:name]
+    expect:
+      json_len: {.: 2}
+      json_contains: {.: [{id: "${people}"}, {id: "${phones}"}]}
+  - name: a column in no CSV finds nothing
+    args: [--json, find, column:fax]
+    expect:
+      json_len: {.: 0}
+  - name: column terms combine with others
+    args: [--json, find, column:name, -column:email]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${phones}"}]}

@@ -1,0 +1,29 @@
+name: a CSV's header and row count are shown
+description: >
+  Ticket M1-09, acceptance criterion 1 (user story 17). people.csv has the
+  header `name,email,city` and 3 data rows; `show --json` has `columns`
+  (the header names, in order) and `rows: 3`. Human show lists them too.
+devices: [a]
+fixtures: fixtures
+steps:
+  - args: [init]
+  - args: [--json, put, people.csv]
+    capture: {people: id}
+
+  - name: show --json has the columns and the row count
+    args: [--json, show, "${people}"]
+    expect:
+      json:
+        name: people.csv
+        columns: [name, email, city]
+        rows: 3
+  - name: a .csv file is text/csv
+    args: [--json, show, "${people}"]
+    expect:
+      json_regex:
+        content_type: '^text/csv'
+  - name: human show lists the columns and rows
+    args: [show, "${people}"]
+    expect:
+      stdout_regex: ['(?i)columns?:.*name.*email.*city', '(?i)rows:\s*3\b']
+
