@@ -1,19 +1,224 @@
 // Package cli is the mydata command line: it parses arguments and global
 // flags (--json, --data-dir), runs a command, and renders its result as
 // human text or as one JSON document.
+//
+// Adding a command: write a func(*env, []string) (result, error) and register
+// it in commands(). A command returns either a result (rendered by Run as
+// JSON or human text) or an error; errors that are not already *Error are
+// reported as code "internal".
 package cli
 
 import (
+	"encoding/json"
+	"errors"
+	"flag"
 	"fmt"
 	"io"
+	"path/filepath"
+	"strings"
+
+	"github.com/tanguy/mydata/backend/internal/store"
 )
+
+// Exit codes.
+const (
+	exitOK    = 0
+	exitError = 1 // the command failed
+	exitUsage = 2 // the command line was wrong
+)
+
+// Error is a failure reported to the user, with a stable machine-readable
+// code (the "error.code" of --json output).
+type Error struct {
+	Code    string
+	Message string
+	exit    int
+}
+
+func (e *Error) Error() string { return e.Message }
+
+func newError(code, format string, a ...any) *Error {
+	return &Error{Code: code, Message: fmt.Sprintf(format, a...), exit: exitError}
+}
+
+func usageError(format string, a ...any) *Error {
+	return &Error{Code: "usage", Message: fmt.Sprintf(format, a...), exit: exitUsage}
+}
+
+// result is what a successful command returns. It is marshalled as is for
+// --json, and printed with human otherwise.
+type result interface {
+	human(w io.Writer)
+}
+
+// command is one entry of the command registry.
+type command struct {
+	name    string
+	args    string // usage synopsis after the name
+	summary string
+	run     func(e *env, args []string) (result, error)
+}
+
+func commands() []command {
+	return []command{
+		{name: "init", summary: "create a main storage in the data directory", run: runInit},
+		{name: "status", summary: "show the storage path, item count and bytes used", run: runStatus},
+		{name: "serve", args: "[--addr host:port]", summary: "run the HTTP server", run: runServe},
+		{name: "help", summary: "show this help", run: runHelp},
+	}
+}
+
+func lookup(name string) (command, bool) {
+	for _, c := range commands() {
+		if c.name == name {
+			return c, true
+		}
+	}
+	return command{}, false
+}
+
+// env is what a command runs with: the process's streams and environment
+// and the parsed global flags.
+type env struct {
+	getenv  func(string) string
+	stdin   io.Reader
+	stdout  io.Writer
+	stderr  io.Writer
+	json    bool
+	dataDir string // from --data-dir; see dataDirPath
+}
+
+// dataDirPath resolves the data directory: --data-dir, else MYDATA_HOME,
+// else ~/.mydata.
+func (e *env) dataDirPath() (string, error) {
+	switch {
+	case e.dataDir != "":
+		return e.dataDir, nil
+	case e.getenv("MYDATA_HOME") != "":
+		return e.getenv("MYDATA_HOME"), nil
+	case e.getenv("HOME") != "":
+		return filepath.Join(e.getenv("HOME"), ".mydata"), nil
+	}
+	return "", usageError("no data directory: pass --data-dir or set MYDATA_HOME")
+}
+
+// openStore opens the store in the data directory.
+func (e *env) openStore() (*store.Store, error) {
+	dir, err := e.dataDirPath()
+	if err != nil {
+		return nil, err
+	}
+	s, err := store.Open(dir)
+	if errors.Is(err, store.ErrNotInitialised) {
+		return nil, newError("not_initialised", "%s is not a mydata store (run `mydata init` first)", dir)
+	}
+	return s, err
+}
 
 // Run executes the mydata command line with args (without the program name)
 // and returns the process exit code. getenv supplies the environment
 // (MYDATA_HOME, ...), so tests need not touch the real one.
-//
-// RED scaffolding for M1-01: not implemented yet.
 func Run(args []string, getenv func(string) string, stdin io.Reader, stdout, stderr io.Writer) int {
-	fmt.Fprintln(stderr, "mydata: not implemented")
-	return 1
+	e := &env{getenv: getenv, stdin: stdin, stdout: stdout, stderr: stderr}
+	rest, err := parseGlobal(e, args)
+	if err == nil {
+		var res result
+		res, err = dispatch(e, rest)
+		if err == nil {
+			render(e, res)
+			return exitOK
+		}
+	}
+	return renderError(e, err)
+}
+
+// parseGlobal pulls the global flags out of args, wherever they appear
+// before a "--", and returns the remaining arguments.
+func parseGlobal(e *env, args []string) ([]string, error) {
+	var rest []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "--":
+			return append(rest, args[i:]...), nil
+		case a == "--json":
+			e.json = true
+		case a == "--data-dir":
+			if i+1 >= len(args) {
+				return nil, usageError("--data-dir needs a value")
+			}
+			i++
+			e.dataDir = args[i]
+		case strings.HasPrefix(a, "--data-dir="):
+			e.dataDir = strings.TrimPrefix(a, "--data-dir=")
+		default:
+			rest = append(rest, a)
+		}
+	}
+	return rest, nil
+}
+
+func dispatch(e *env, args []string) (result, error) {
+	if len(args) == 0 {
+		return nil, usageError("no command given (see `mydata help`)")
+	}
+	name := args[0]
+	if name == "-h" || name == "--help" {
+		name = "help"
+	}
+	c, ok := lookup(name)
+	if !ok {
+		return nil, &Error{Code: "unknown_command", Message: fmt.Sprintf("unknown command %q (see `mydata help`)", name), exit: exitUsage}
+	}
+	return c.run(e, args[1:])
+}
+
+// flags returns a flag set for a command's own flags; errors are reported
+// by parseFlags, not printed.
+func flags(name string) *flag.FlagSet {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	return fs
+}
+
+// parseFlags parses a command's flags and rejects positional arguments
+// beyond maxArgs.
+func parseFlags(fs *flag.FlagSet, args []string, maxArgs int) error {
+	if err := fs.Parse(args); err != nil {
+		return usageError("%s: %v", fs.Name(), err)
+	}
+	if fs.NArg() > maxArgs {
+		return usageError("%s: unexpected argument %q", fs.Name(), fs.Arg(maxArgs))
+	}
+	return nil
+}
+
+func render(e *env, res result) {
+	if res == nil {
+		return
+	}
+	if e.json {
+		writeJSON(e.stdout, res)
+		return
+	}
+	res.human(e.stdout)
+}
+
+func renderError(e *env, err error) int {
+	var ue *Error
+	if !errors.As(err, &ue) {
+		ue = &Error{Code: "internal", Message: err.Error(), exit: exitError}
+	}
+	if e.json {
+		writeJSON(e.stdout, map[string]any{"error": map[string]string{"code": ue.Code, "message": ue.Message}})
+	} else {
+		fmt.Fprintf(e.stderr, "mydata: %s\n", ue.Message)
+	}
+	return ue.exit
+}
+
+func writeJSON(w io.Writer, v any) {
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(v)
 }

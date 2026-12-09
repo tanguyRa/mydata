@@ -10,4 +10,5 @@ RUN go mod download
 COPY . .
 
 EXPOSE 8080
+# air rebuilds ./cmd/mydata on change and runs `mydata serve` (see .air.toml).
 CMD ["air", "-c", ".air.toml"]

@@ -4,6 +4,7 @@ tmp_dir = "tmp"
 [build]
 cmd = "go build -o ./tmp/mydata ./cmd/mydata"
 bin = "./tmp/mydata"
+args_bin = ["serve"]
 include_ext = ["go"]
 exclude_dir = ["tmp", "vendor"]
 
