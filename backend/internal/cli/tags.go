@@ -68,16 +68,19 @@ type findEntry struct {
 	ID   string   `json:"id"`
 	Name string   `json:"name"`
 	Tags []string `json:"tags"`
+	// Snippet is a short line of the item's text around the match of the
+	// filter's words and phrases; absent when there is none.
+	Snippet string `json:"snippet,omitempty"`
 }
 
 // findResult is a JSON array; human mode prints one line per item: ID,
-// name and user tags, tab-aligned.
+// name, user tags and snippet, tab-aligned.
 type findResult []findEntry
 
 func (r findResult) human(w io.Writer) {
 	rows := make([][]string, 0, len(r))
 	for _, f := range r {
-		rows = append(rows, []string{f.ID, f.Name, strings.Join(f.Tags, " ")})
+		rows = append(rows, []string{f.ID, f.Name, strings.Join(f.Tags, " "), f.Snippet})
 	}
 	writeTable(w, rows)
 }
@@ -109,13 +112,13 @@ func runFind(e *env, args []string) (result, error) {
 	if err != nil {
 		return nil, err
 	}
-	items, err := s.Query(strings.Join(args, " "))
+	hits, err := s.Search(strings.Join(args, " "))
 	if err != nil {
 		return nil, queryError(err)
 	}
 	r := findResult{}
-	for _, it := range items {
-		r = append(r, findEntry{ID: it.ID, Name: it.Name, Tags: nonNil(it.Tags)})
+	for _, h := range hits {
+		r = append(r, findEntry{ID: h.Item.ID, Name: h.Item.Name, Tags: nonNil(h.Item.Tags), Snippet: h.Snippet})
 	}
 	return r, nil
 }

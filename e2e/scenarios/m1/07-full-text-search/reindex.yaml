@@ -1,0 +1,76 @@
+name: reindex rebuilds a deleted index and find returns the same results
+description: >
+  Ticket M1-07, acceptance criterion 4. The index is never the source of
+  truth: delete it from the data directory, run `reindex`, and the same
+  `find` returns the same results, snippets included.
+devices: [a]
+fixtures: fixtures
+steps:
+  - args: [init]
+  - args: [--json, put, acme.txt]
+    capture: {acme: id}
+  - args: [--json, put, paid.txt]
+    capture: {paid: id}
+  - args: [--json, put, plumber.txt]
+    capture: {plumber: id}
+  - args: [--json, put, quarterly.txt]
+    capture: {quarterly: id}
+  - args: [--json, put, blob.bin]
+    capture: {blob: id}
+  - args: [tag, "${acme}", work]
+  - args: [tag, "${paid}", work, paid]
+
+  - name: results before
+    args: [--json, find, invoice, tag:work, -tag:paid]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${acme}"}]}
+    capture: {snippet: 0.snippet}
+  - args: [--json, find, '"quarterly report"']
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${quarterly}"}]}
+    capture: {qsnippet: 0.snippet}
+  - args: [--json, find, invoice]
+    expect:
+      json_len: {.: 3}
+
+  - name: delete the index
+    remove: ["${home.a}/index"]
+
+  - name: reindex reports what it indexed
+    args: [--json, reindex]
+    expect:
+      json: {items: 5, text_indexed: 4}
+      files:
+        - path: "${home.a}/index"
+  - name: the same find gives the same result and snippet
+    args: [--json, find, invoice, tag:work, -tag:paid]
+    expect:
+      json_len: {.: 1}
+      json: {0.id: "${acme}", 0.snippet: "${snippet}"}
+  - args: [--json, find, '"quarterly report"']
+    expect:
+      json_len: {.: 1}
+      json: {0.id: "${quarterly}", 0.snippet: "${qsnippet}"}
+  - args: [--json, find, invoice]
+    expect:
+      json_len: {.: 3}
+      json_contains: {.: [{id: "${acme}"}, {id: "${paid}"}, {id: "${plumber}"}]}
+  - name: tags are rebuilt too
+    args: [--json, find, tag:paid]
+    expect:
+      json_len: {.: 1}
+      json_contains: {.: [{id: "${paid}"}]}
+
+  - name: reindex on an intact index is harmless
+    args: [--json, reindex]
+    expect:
+      json: {items: 5, text_indexed: 4}
+  - args: [--json, find, invoice, tag:work, -tag:paid]
+    expect:
+      json: {0.id: "${acme}", 0.snippet: "${snippet}"}
+  - name: human output says what was indexed
+    args: [reindex]
+    expect:
+      stdout_regex: ['5 items']

@@ -1,6 +1,7 @@
 # Filter language
 
-The filter language selects items by tags, system tags, links and event date. It is
+The filter language selects items by tags, system tags, links, event date
+and the words in their text. It is
 what `mydata find` takes (its arguments are joined with single spaces and
 read as one filter), and what saved filters, `pin`, `archive` and the web UI
 will take. The parser is package `backend/internal/query`; the index
@@ -8,6 +9,8 @@ will take. The parser is package `backend/internal/query`; the index
 
 ```
 mydata find tag:x type:pdf -tag:paid 'date:>2024-03'
+mydata find invoice tag:work -tag:paid
+mydata find '"quarterly report"' 'date:2024'
 mydata find '(tag:a or tag:b) -tag:c'
 mydata find @invoices date:2024
 ```
@@ -60,7 +63,8 @@ name     = 1*{ letter | digit | "-" | "_" | "." }
 | `linked-from:<id>[/<type>]` | items item `<id>` links to |
 | `linked:<id>[/<type>]` | items linked to or from `<id>` (either direction) |
 | `@<name>` | the saved filter `<name>` (below) |
-| `word`, `"a phrase"` | full-text terms: parsed, but not run yet (an `invalid_term` error until full-text search lands) |
+| `word` | items whose text holds the word (full text, below) |
+| `"a phrase"` | items whose text holds the words of the phrase, adjacent and in order |
 
 Tag values are normalised like tags (surrounding `/` and whitespace removed)
 and matched case-sensitively. Link terms match the item ID exactly; the
@@ -71,6 +75,37 @@ be negated and grouped: `-linked:<id>`, `(links-to:<a> or links-to:<b>)`.
 The keys `tag`, `date`, `linked`, `links-to` and `linked-from` have their own
 meaning here, so no tag can use them as its key (`mydata tag` rejects
 `date:x`).
+
+## Full text
+
+A bare word (no `:`) or a double-quoted phrase is searched in the items'
+text, as extracted by the Extractors (`backend/internal/extract`): for now
+`text/plain` items up to 1 MiB (UTF-8, UTF-16 with a byte order mark, else
+read as Windows-1252). Other items (binary, images, bigger text) have no
+text: they are found by their tags and dates only.
+
+- Words are split on anything but letters and digits, and matched
+  ignoring case and diacritics: `invoice` matches `INVOICE`, `creme`
+  matches `crème`. A word matches whole words only (`invoice` does not match
+  `invoices`).
+- Several words side by side must all be in the text, anywhere:
+  `quarterly report`. A phrase needs them adjacent and in order:
+  `"quarterly report"`. `find` joins its arguments with spaces, so in a
+  shell, quote the double quotes: `mydata find '"quarterly report"'`.
+- Words and phrases combine with every other term, `or`, `-` and
+  parentheses: `invoice tag:work -tag:paid`, `invoice or receipt`.
+- They are always literal: `NEAR`, `AND`, `*`, `^` or `+` are not search
+  operators (`c++` is the word `c`).
+- An empty phrase (`""`) is an `invalid_term`.
+
+`find` shows, for each item found by a word or phrase, a short snippet of
+its text around the match (`snippet` in `--json`; absent for a filter
+without words).
+
+The full-text index is part of the index, derived from the items and their
+content. `find` brings it up to date incrementally (only items changed since
+are rewritten, and only items whose content changed are re-read);
+`mydata reindex` drops and rebuilds it from scratch.
 
 ## Saved filters
 
@@ -123,5 +158,5 @@ Quote the term in a shell, `>` and `<` being redirections: `'date:>2024-03'`.
 A filter that does not parse fails with `error.code` `bad_filter` and
 `error.position`, the 0-based byte offset in the filter (arguments joined
 with single spaces) where parsing failed. A term that parses but cannot be
-run (an invalid tag such as `tag:/`, or a full-text term for now) fails with
+run (an invalid tag such as `tag:/`, or an empty phrase `""`) fails with
 `invalid_term`.

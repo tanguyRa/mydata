@@ -1,0 +1,26 @@
+name: reindex errors
+description: >
+  Ticket M1-07. reindex needs an initialised store and takes no argument;
+  a find term that is neither a tag term nor text is still invalid.
+devices: [a]
+steps:
+  - name: reindex needs a store
+    args: [--json, reindex]
+    expect:
+      exit: nonzero
+      json: {error.code: not_initialised}
+  - args: [init]
+  - name: reindex takes no argument
+    args: [--json, reindex, now]
+    expect:
+      exit: 2
+      json: {error.code: usage}
+  - name: reindex of an empty store
+    args: [--json, reindex]
+    expect:
+      json: {items: 0, text_indexed: 0}
+  - name: an invalid tag term is still invalid
+    args: [--json, find, "tag:/"]
+    expect:
+      exit: nonzero
+      json: {error.code: invalid_term}
