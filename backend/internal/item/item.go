@@ -187,3 +187,12 @@ func (m *Model) Item(id string) (Item, bool) {
 
 // Len is the number of items.
 func (m *Model) Len() int { return len(m.items) }
+
+// LogicalBytes is the sum of the items' current version sizes.
+func (m *Model) LogicalBytes() int64 {
+	var n int64
+	for _, it := range m.items {
+		n += it.Current().Size
+	}
+	return n
+}

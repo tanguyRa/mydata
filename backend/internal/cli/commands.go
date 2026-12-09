@@ -52,10 +52,13 @@ func runInit(e *env, args []string) (result, error) {
 type statusResult store.Status
 
 func (r statusResult) human(w io.Writer) {
-	fmt.Fprintf(w, "Path:       %s\n", r.Path)
-	fmt.Fprintf(w, "Role:       %s\n", r.Role)
-	fmt.Fprintf(w, "Items:      %d\n", r.Items)
-	fmt.Fprintf(w, "Bytes used: %d\n", r.BytesUsed)
+	fmt.Fprintf(w, "Path:          %s\n", r.Path)
+	fmt.Fprintf(w, "Role:          %s\n", r.Role)
+	fmt.Fprintf(w, "Items:         %d\n", r.Items)
+	fmt.Fprintf(w, "Bytes used:    %d\n", r.BytesUsed)
+	fmt.Fprintf(w, "Logical bytes: %d\n", r.LogicalBytes)
+	fmt.Fprintf(w, "Stored bytes:  %d\n", r.StoredBytes)
+	fmt.Fprintf(w, "Chunks:        %d\n", r.Chunks)
 }
 
 func runStatus(e *env, args []string) (result, error) {

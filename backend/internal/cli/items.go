@@ -23,6 +23,8 @@ type itemResult struct {
 	EventDate   string `json:"event_date"`
 	CreatedAt   string `json:"created_at"`
 	Versions    int    `json:"versions"`
+	// Chunks is the current version's chunk count.
+	Chunks int `json:"chunks"`
 }
 
 func newItemResult(it item.Item) itemResult {
@@ -34,6 +36,7 @@ func newItemResult(it item.Item) itemResult {
 		EventDate:   it.EventDate.UTC().Format(time.RFC3339),
 		CreatedAt:   it.Created.UTC().Format(time.RFC3339),
 		Versions:    len(it.Versions),
+		Chunks:      len(it.Current().Chunks),
 	}
 }
 
@@ -45,6 +48,7 @@ func (r itemResult) human(w io.Writer) {
 	fmt.Fprintf(w, "Event date:   %s\n", r.EventDate)
 	fmt.Fprintf(w, "Created:      %s\n", r.CreatedAt)
 	fmt.Fprintf(w, "Versions:     %d\n", r.Versions)
+	fmt.Fprintf(w, "Chunks:       %d\n", r.Chunks)
 }
 
 // putResult prints only the new ID in human mode, so scripts can capture it.
